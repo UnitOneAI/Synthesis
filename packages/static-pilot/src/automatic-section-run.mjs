@@ -61,6 +61,8 @@ export async function reviewAutomaticSections(model,manifest,config,excerpts,fet
     const owned=new Set(result.attemptIds),total=ledger.filter(a=>owned.has(a.id));
     result.batchedRequests=total.filter(a=>a.caseIds?.length>1).length;
     result.caseAssessments=total.reduce((n,a)=>n+(a.caseIds?.length || 0),0);
+    const sizing=model.threatValidation?.batching?.decisions?.at(-1);
+    if(sizing)result.batchSizing={caseCount:sizing.caseCount,reason:sizing.reason,inputBytes:sizing.inputBytes,estimatedOutputTokens:sizing.estimatedOutputTokens,outputCeiling:sizing.outputCeiling,sampleRequests:sizing.sampleRequests,nextDeferred:sizing.nextDeferred};
     result.calls=total.length;result.reportedTokens=total.reduce((n,a)=>n+(a.usage?.totalTokens || 0),0);result.unknownUsageRequests=total.filter(a=>!a.usage).length;
     result.actionCalls=attempts.length;result.actionTokens=attempts.reduce((n,a)=>n+(a.usage?.totalTokens || 0),0);result.actionUnknown=attempts.filter(a=>!a.usage).length;
     result.localCacheHits=priorHits+(cache?.stats.hits || 0)-beforeHits;

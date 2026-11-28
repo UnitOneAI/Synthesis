@@ -691,7 +691,7 @@ export async function requestReview(
       if(!cacheableReview(reviewed)||sha(stableJson(reviewed))!==saved.reviewDigest)cache.reject(cacheKey);
       else {
         cache.accept(cacheKey);
-        return {review:reviewed,responseHash:saved.responseHash,requestPromptHash:sha(requestPrompt),localReuse:{key:cacheKey,origin:'workspace-cache',savedAt:saved.savedAt},usage:null};
+        return {review:reviewed,responseHash:saved.responseHash,requestPromptHash:sha(requestPrompt),localReuse:{key:cacheKey,origin:'workspace-cache',savedAt:saved.savedAt,originalOutputTokens:saved.originalOutputTokens},usage:null};
       }
     }
   }catch{cache.stats.errors++;try{cache.reject(cacheKey);}catch{}}
@@ -866,7 +866,7 @@ export async function requestReview(
     const clean=v=>typeof v==='string' ? redact(config.apiKey ? v.split(config.apiKey).join('[REDACTED]') : v) : Array.isArray(v)?v.map(clean):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,clean(x)])):v;
     const safe=clean(parsed),reviewDigest=sha(stableJson(review));
     if(sha(stableJson(validate(structuredClone(safe),packet)))===reviewDigest)
-      cache.put(cacheKey,{parsed:safe,reviewDigest,responseHash:sha(text),savedAt:new Date().toISOString()});
+      cache.put(cacheKey,{parsed:safe,reviewDigest,responseHash:sha(text),savedAt:new Date().toISOString(),originalOutputTokens:usage?.outputTokens});
   }catch{cache.stats.errors++;}
   return {
     usage,

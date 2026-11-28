@@ -1,4 +1,4 @@
-# JCI automatic section threat modeling — 0.14.0
+# JCI automatic section threat modeling — 0.14.1
 
 This runs on the existing graph. It automatically chooses small sections and finishes their code investigations before advancing. There is no operation-selection confirmation. Reports are available as sections finish. A real missing implementation can block a section; it is never exported as complete. Other independent sections continue. Gateway access failures stop the run and preserve saved progress.
 
@@ -30,7 +30,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Application checks failed.' }
 node -p "require('./package.json').version"
 ```
 
-Expect **0.14.0 or later**. Keep the JCI clones unchanged.
+Expect **0.14.1 or later**. Keep the JCI clones unchanged.
 
 ## 2. Start with the gateway
 
@@ -77,8 +77,31 @@ If the cache is unavailable, the UI reports that review is proceeding without it
 
 ## Faster first runs and readable reports
 
-The same **Plan and run sections automatically** button now batches up to three related threats within each section by default. Common source and control analysis are shared, but each threat retains its own cited path, conditions and independent challenge. Nothing additional needs enabling. Keep using the existing graph; completed compatible sections stay saved.
+The same **Plan and run sections automatically** button now sizes each request from shared evidence, source size and measured response capacity. Common source and control analysis are shared, but each threat retains its own cited path, conditions and independent challenge. Nothing additional needs enabling. The first assessment and challenge may run individually to learn response size; subsequent requests adapt. Expand **Why this request has … cases** to see the reason. Keep using the existing graph; completed compatible sections stay saved.
 
 The section panel shows provider requests, case assessments/challenges and the requests that batched related threats. These are different counts: a shared request is billed once. All six categories still apply to every operation. A batch or section with missing evidence cannot claim completion.
 
 Reports place the decision, impact, conditions and developer action first. The full supporting argument and category evidence follow in an appendix, including in PDF. Save the complete report; no need to expand hidden evidence before printing. This is static analysis of source and collected configuration, not a live reachability test.
+
+## Validate on JCI without changing the saved review
+
+1. Update and run as above. Keep the desired primary repositories selected (for example API Gateway and MUI); all other loaded repos remain supporting evidence. Run automatic sections. Once one section is **complete**, stop review, then stop the server with Ctrl+C. Keep the same PowerShell window so its gateway key remains available.
+2. List eligible completed sections (no model calls):
+
+```powershell
+Set-Location 'C:/Tools/Synthesis/packages/static-pilot'
+node scripts/validate-section-batching.mjs --workspace 'C:/SynthesisState/JCI-Metasys' --source-root 'C:/builds/git/jci-products'
+```
+
+3. Run one bounded comparison, using the first completed section automatically:
+
+```powershell
+node scripts/validate-section-batching.mjs --workspace 'C:/SynthesisState/JCI-Metasys' --source-root 'C:/builds/git/jci-products' --output 'C:/SynthesisState/Exports' --run --cases 4 --max-requests 12 --provider anthropic-gateway --base-url 'https://apim-apimhub-devqa-eastus2-ndmz.azure-api.net/anthropic' --model 'claude-opus-4-6-1' --api-version '2023-06-01'
+if ($LASTEXITCODE -ne 0) { throw 'Validation did not finish. Inspect the message and saved checkpoint before retrying.' }
+```
+
+This makes **at most 24 provider requests total**, including retries, reviewing at most four scenarios twice. It is a paid validation sample, not another 4,000-packet run. Neither run uses the local response cache. The original workspace and graph remain unchanged. No deployment or target code is executed. To select another completed section, append `--section-id` followed by an ID from step 2. Prefer a section with at least two scenarios; a single scenario cannot demonstrate batching savings.
+
+4. Open the new `batch-validation-...` folder under Exports. `READ-ME.md` summarizes counts, time and tokens. `serial-report.html` and `adaptive-report.html` can be printed to PDF. `comparison.json` pairs every selected conclusion, deployment condition and citation, and records each sizing decision.
+5. Accept the sample only when both modes settle every selected case, all six category decisions remain present, both file-integrity checks pass, and there are no unknown usage requests or unexplained outcome differences. Compare the cited path, controls and conditions; matching counts alone are insufficient. A negative savings value means adaptive batching was more expensive or slower for this sample. A partial or failed sample cannot claim success.
+6. Restart Synthesis using step 2 above. The original completed section and other progress are retained. Repeat qualification on a different representative section when useful, such as MUI input handling versus gateway routing; do not infer whole-JCI savings from one sample.

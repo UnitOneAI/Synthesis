@@ -1,9 +1,10 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';
-import {threatBatch,validateThreatBatch} from '../src/threat-batch.mjs';
+import {threatBatch,validateThreatBatch,THREAT_BATCH_PROMPT} from '../src/threat-batch.mjs';
 import {reviewSectionThreats} from '../src/section-batch-review.mjs';
 import {validateThreatAssessment,THREAT_ASSESSMENT_SCHEMA,THREAT_ASSESSMENT_PROMPT,THREAT_CHALLENGE_PROMPT} from '../src/threat-validation.mjs';
 import {reportFixture} from './report-fixture.mjs';
 import {expandEvidence} from '../src/evidence-transport.mjs';
+import {batchPolicy,calibrationKey} from '../src/evidence-batch-policy.mjs';
 const rec=(id,path)=>({id,repository:'service',path,blobSha256:'hash-'+path,startLine:1,endLine:2,lines:[{line:1,text:'def entry(): return control()'},{line:2,text:'def control(): return write()'}]});
 const packet=n=>({candidate:{id:'case'+n,locations:[{repository:'service',path:'route'+n+'.py',line:1,blobSha256:'hash-route'+n+'.py'}]},context:{profile:'fixture'},sectionReview:true,records:[rec('entry'+n,'route'+n+'.py'),rec('control','control.py')],gaps:[],availableFiles:[]});
 function assessment(records,status='static-supported'){
@@ -27,15 +28,16 @@ test('uncertain controls and cross-case assumptions cannot settle another path',
  const unknown=answer(batch.packet);unknown.cases[0].caseId='invented';assert.throws(()=>validateThreatBatch(unknown,batch,validateThreatAssessment),/unknown case/);
 });
 async function fixture(t){const f=await reportFixture();t.after(()=>fs.rm(f.dir,{recursive:true,force:true}));const options={sourceRoot:f.root,config:{provider:'anthropic',model:'fixture',apiKey:'fixture-key',compactEvidence:true},candidateIssues:[1,2,3,4].map(n=>({id:'case'+n,sourceId:'case'+n,origin:'analysis',locations:[]})),batchSize:4,contextKeyOverride:'fixture-context',systemPrompt:THREAT_ASSESSMENT_PROMPT,challengePrompt:THREAT_CHALLENGE_PROMPT,responseSchema:THREAT_ASSESSMENT_SCHEMA,validateResponse:validateThreatAssessment,packetBuilder:async(m,mf,root,issue)=>packet(Number(issue.id.slice(4))),budget:20};return {...f,options};}
-test('four cold cases use two actual calls including independent challenges, with one usage charge per batch',async t=>{
- const f=await fixture(t);let calls=0;await reviewSectionThreats(f.manifest,f.model,{...f.options,fetchImpl:async(_,req)=>{calls++;const body=JSON.parse(req.body);assert.equal(body.max_tokens,16384);return response(answer(expandEvidence(JSON.parse(body.messages[0].content))));}});
- assert.equal(calls,2);assert.equal(f.model.threatValidation.pending,0);assert.ok(f.model.threatValidation.entries.every(e=>e.challengeCompleted&&e.draftAssessment.assessment==='static-supported'));
- assert.equal(f.model.usageLedger.attempts.length,2);assert.equal(f.model.usageLedger.attempts.reduce((n,a)=>n+a.usage.totalTokens,0),240);assert.ok(f.model.threatValidation.entries.every(e=>!e.usage));assert.equal(f.model.threatValidation.batching.caseAssessments,8);
+test('cold calibration and adaptive batches retain every challenge and one usage charge per dispatch',async t=>{
+ const f=await fixture(t);let calls=0;await reviewSectionThreats(f.manifest,f.model,{...f.options,fetchImpl:async(_,req)=>{calls++;const body=JSON.parse(req.body);assert.ok(body.max_tokens<=16384);return response(answer(expandEvidence(JSON.parse(body.messages[0].content))));}});
+ assert.equal(calls,4);assert.equal(f.model.threatValidation.pending,0);assert.ok(f.model.threatValidation.entries.every(e=>e.challengeCompleted&&e.draftAssessment.assessment==='static-supported'));
+ assert.equal(f.model.usageLedger.attempts.length,4);assert.equal(f.model.usageLedger.attempts.reduce((n,a)=>n+a.usage.totalTokens,0),480);assert.ok(f.model.threatValidation.entries.every(e=>!e.usage));assert.equal(f.model.threatValidation.batching.caseAssessments,8);
 });
 test('one invalid case cannot discard siblings, and budget counts requests not cases',async t=>{
- const f=await fixture(t);let calls=0;const send=async(_,req)=>{calls++;const v=answer(expandEvidence(JSON.parse(JSON.parse(req.body).messages[0].content)));if(calls===1)edit(v.cases[0],a=>a.evidenceReview.trace[0].recordId='invented');return response(v);};
+ const f=await fixture(t);f.model.usageLedger={version:1,attempts:['assessment','challenge'].map(stage=>({id:'seed-'+stage,status:'succeeded',usage:{outputTokens:1000},batchPolicy:{key:calibrationKey(f.options.config,(stage==='assessment'?THREAT_ASSESSMENT_PROMPT:THREAT_CHALLENGE_PROMPT)+THREAT_BATCH_PROMPT,stage,THREAT_ASSESSMENT_SCHEMA),observed:[{tokens:1000,workUnits:7}]}}))};
+ let calls=0;const send=async(_,req)=>{calls++;const v=answer(expandEvidence(JSON.parse(JSON.parse(req.body).messages[0].content)));if(calls===1)edit(v.cases[0],a=>a.evidenceReview.trace[0].recordId='invented');return response(v);};
  await reviewSectionThreats(f.manifest,f.model,{...f.options,budget:1,fetchImpl:send});assert.equal(calls,1);assert.equal(f.model.threatValidation.entries.filter(e=>e.assessment==='failed').length,1);assert.equal(f.model.threatValidation.entries.filter(e=>e.challengePending).length,3);
- await reviewSectionThreats(f.manifest,f.model,{...f.options,fetchImpl:send});assert.equal(f.model.threatValidation.pending,0);assert.ok(f.model.threatValidation.entries.every(e=>e.challengeCompleted));assert.ok(calls<=4);
+ await reviewSectionThreats(f.manifest,f.model,{...f.options,fetchImpl:send});assert.equal(f.model.threatValidation.pending,0);assert.ok(f.model.threatValidation.entries.every(e=>e.challengeCompleted));assert.ok(calls<=5);
 });
 test('provider failures retain honest pending cases and cancellation stays resumable',async t=>{
  const f=await fixture(t);await reviewSectionThreats(f.manifest,f.model,{...f.options,fetchImpl:async()=>Response.json({}, {status:403})});assert.equal(f.model.threatValidation.callsThisRun,1);assert.equal(f.model.threatValidation.pending,4);assert.equal(f.model.usageLedger.attempts[0].status,'failed');
@@ -54,8 +56,8 @@ test('oversized and unrelated source bundles split without dropping cases or cha
 test('batched cache replays both independent passes without dispatch or fabricated token usage',async t=>{
  const f=await fixture(t),{LocalReviewCache}=await import('../src/local-review-cache.mjs'),initial=structuredClone(f.model),cache=new LocalReviewCache(f.dir+'/batch-cache.sqlite');let calls=0;try {
  const config={...f.options.config,localReviewCache:cache,localReviewContext:'section-fixture'},send=async(_,req)=>{calls++;return response(answer(expandEvidence(JSON.parse(JSON.parse(req.body).messages[0].content))));};
- await reviewSectionThreats(f.manifest,f.model,{...f.options,config,fetchImpl:send});assert.equal(calls,2);
- await reviewSectionThreats(f.manifest,initial,{...f.options,config,fetchImpl:()=>{throw Error('Must reuse');}});assert.equal(initial.threatValidation.callsThisRun,0);assert.equal(initial.threatValidation.pending,0);assert.equal(initial.usageLedger.attempts.length,0);assert.equal(cache.stats.hits,2);
+ await reviewSectionThreats(f.manifest,f.model,{...f.options,config,fetchImpl:send});assert.equal(calls,4);
+ await reviewSectionThreats(f.manifest,initial,{...f.options,config,fetchImpl:()=>{throw Error('Must reuse');}});assert.equal(initial.threatValidation.callsThisRun,0);assert.equal(initial.threatValidation.pending,0);assert.equal(initial.usageLedger.attempts.length,0);assert.equal(cache.stats.hits,4);
  } finally {cache.close();}
 });
 test('concise reports keep every prerequisite, action and citation without mutating the saved assessment',async()=>{
@@ -97,17 +99,43 @@ test('batch size uses transmitted source bytes, retaining every line and case un
  const f=await fixture(t);let calls=0;
  const build=async(m,mf,root,issue)=>{const n=Number(issue.id.slice(4)),p=packet(n);p.candidate.locations=[{repository:'service',path:'shared-route.py',line:1}];p.records[0]={...rec('entry'+n,'shared-route.py'),basis:'case '+n,endLine:200,lines:Array.from({length:200},(_,i)=>({line:i+1,text:'x'.repeat(240)}))};return p;};
  const packets=await Promise.all(f.options.candidateIssues.map(async issue=>({caseId:issue.id,packet:await build(null,null,null,issue)})));assert.ok(threatBatch(packets).stats.batchBytes>160000);
- await reviewSectionThreats(f.manifest,f.model,{...f.options,packetBuilder:build,fetchImpl:async(_,req)=>{calls++;const wire=JSON.parse(JSON.parse(req.body).messages[0].content),p=expandEvidence(wire);assert.equal(p.cases.length,4);assert.equal(p.records.filter(r=>r.path==='shared-route.py').length,4);assert.ok(p.records.filter(r=>r.path==='shared-route.py').every(r=>r.lines.length===200&&r.lines[199].text==='x'.repeat(240)));return response(answer(p));}});
- assert.equal(calls,2);assert.equal(f.model.threatValidation.pending,0);assert.ok(f.model.threatValidation.entries.every(e=>e.challengeCompleted));
+ await reviewSectionThreats(f.manifest,f.model,{...f.options,packetBuilder:build,fetchImpl:async(_,req)=>{calls++;const wire=JSON.parse(JSON.parse(req.body).messages[0].content),p=expandEvidence(wire);assert.ok([1,3].includes(p.cases.length));assert.equal(p.records.filter(r=>r.path==='shared-route.py').length,p.cases.length);assert.ok(p.records.filter(r=>r.path==='shared-route.py').every(r=>r.lines.length===200&&r.lines[199].text==='x'.repeat(240)));return response(answer(p));}});
+ assert.equal(calls,4);assert.equal(f.model.threatValidation.pending,0);assert.ok(f.model.threatValidation.entries.every(e=>e.challengeCompleted));
 });
 test('a shared pair cannot pull an unrelated third case into its batch',async t=>{
  const f=await fixture(t);const groups=[];
  await reviewSectionThreats(f.manifest,f.model,{...f.options,packetBuilder:async(m,mf,root,issue)=>{const n=Number(issue.id.slice(4)),p=packet(n);if(n>2)p.records[1]={...rec('other-control','control.py'),blobSha256:'different-source-hash',basis:'Other application'};return p;},fetchImpl:async(_,req)=>{const p=expandEvidence(JSON.parse(JSON.parse(req.body).messages[0].content));groups.push(p.cases.map(c=>c.caseId));return response(answer(p));}});
- assert.deepEqual(groups,[['case1','case2'],['case1','case2'],['case3','case4'],['case3','case4']]);assert.equal(f.model.threatValidation.pending,0);
+ assert.deepEqual(groups,[['case1'],['case1'],['case2'],['case2'],['case3','case4'],['case3','case4']]);assert.equal(f.model.threatValidation.pending,0);
 });
 
-test('default batches three related cases and still challenges every remaining case',async t=>{
+test('cold sizing learns from actual responses instead of a fixed case count',async t=>{
  const f=await fixture(t),groups=[];delete f.options.batchSize;
  await reviewSectionThreats(f.manifest,f.model,{...f.options,fetchImpl:async(_,req)=>{const p=expandEvidence(JSON.parse(JSON.parse(req.body).messages[0].content));groups.push(p.cases.map(c=>c.caseId));return response(answer(p));}});
- assert.deepEqual(groups,[['case1','case2','case3'],['case1','case2','case3'],['case4'],['case4']]);assert.equal(f.model.threatValidation.pending,0);assert.ok(f.model.threatValidation.entries.every(e=>e.challengeCompleted));
+ assert.deepEqual(groups,[['case1'],['case1'],['case2','case3','case4'],['case2','case3','case4']]);assert.equal(f.model.threatValidation.pending,0);assert.ok(f.model.threatValidation.entries.every(e=>e.challengeCompleted));
+});
+
+test('evidence budgets choose one, two or four without weakening the case contract',()=>{
+ const config={provider:'anthropic-gateway',model:'approved',baseUrl:'https://gateway.example/api',compactEvidence:true},prompt='same',stage='assessment',items=[1,2,3,4].map(n=>({caseId:'case'+n,packet:packet(n)}));
+ const sample=tokens=>[{status:'succeeded',usage:{outputTokens:tokens},batchPolicy:{key:calibrationKey(config,prompt,stage),observed:[{tokens,workUnits:7}]}}];
+ assert.equal(batchPolicy(items.slice(0,2),{config,prompt,stage}).reason,'calibrating-response-size');
+ assert.equal(batchPolicy(items,{config,prompt,stage,attempts:sample(2000)}).admitted,true);
+ assert.equal(batchPolicy(items.slice(0,2),{config,prompt,stage,attempts:sample(4500)}).admitted,true);
+ assert.equal(batchPolicy(items.slice(0,3),{config,prompt,stage,attempts:sample(4500)}).reason,'response-capacity');
+ assert.equal(batchPolicy(items.slice(0,2),{config:{...config,baseUrl:'https://other.example/api'},prompt,stage,attempts:sample(2000)}).reason,'calibrating-response-size');
+ assert.equal(batchPolicy(items.slice(0,2),{config,prompt,stage:'challenge',attempts:sample(2000)}).reason,'calibrating-response-size');
+ const failed=sample(2000);failed[0].status='failed';assert.equal(batchPolicy(items.slice(0,2),{config,prompt,stage,attempts:failed}).reason,'calibrating-response-size');
+ items[1].old={assessment:'failed'};assert.equal(batchPolicy(items.slice(0,2),{config,prompt,stage,attempts:sample(2000)}).reason,'isolate-validation-retry');
+});
+
+test('a truncated individual response retries with more output capacity while preserving usage and its challenge',async t=>{
+ const f=await fixture(t);f.options.candidateIssues=f.options.candidateIssues.slice(0,1);const limits=[];
+ await reviewSectionThreats(f.manifest,f.model,{...f.options,fetchImpl:async(_,req)=>{const body=JSON.parse(req.body);limits.push(body.max_tokens);if(limits.length===1)return Response.json({stop_reason:'max_tokens',usage:{input_tokens:100,output_tokens:8192},content:[{type:'text',text:'{'}]});return response(answer(expandEvidence(JSON.parse(body.messages[0].content))));}});
+ assert.deepEqual(limits,[8192,16384,8192]);assert.equal(f.model.threatValidation.pending,0);assert.equal(f.model.usageLedger.attempts.length,3);assert.equal(f.model.usageLedger.attempts[0].usage.outputTokens,8192);assert.ok(f.model.threatValidation.entries[0].challengeCompleted);
+});
+
+test('observed invalid siblings reduce future batch capacity without rejecting successful cases',()=>{
+ const config={provider:'anthropic',model:'fixture',compactEvidence:true},prompt='same',stage='assessment',key=calibrationKey(config,prompt,stage),items=[1,2,3].map(n=>({caseId:'case'+n,packet:packet(n)}));
+ const good={status:'succeeded',usage:{outputTokens:2000},batchPolicy:{key,observed:[{tokens:2000,workUnits:7}]}},bad={status:'failed',usage:{outputTokens:7000},batchPolicy:{key,caseCount:3},caseValidationFailures:['case3']};
+ assert.equal(batchPolicy(items,{config,prompt,stage,attempts:[good,bad]}).reason,'observed-validation-capacity');assert.equal(batchPolicy(items.slice(0,2),{config,prompt,stage,attempts:[good,bad]}).admitted,true);
+ bad.caseValidationFailures=['case1','case2','case3'];assert.equal(batchPolicy(items.slice(0,2),{config,prompt,stage,attempts:[good,bad]}).validationCeiling,1);assert.equal(batchPolicy(items.slice(0,1),{config,prompt,stage,attempts:[good,bad]}).admitted,true);
 });
