@@ -4,7 +4,7 @@ import {beginUsageRun,beginAttempt,finishAttempt} from './token-usage.mjs';
 import {securityContext} from './security-intelligence.mjs';
 import {sourceWindow} from './graph-package.mjs';
 import {controlSymbols} from './control-context.mjs';
-import {compactEvidence} from './evidence-transport.mjs';
+import {batchPolicy,recordBatchObservation,BATCH_POLICY_VERSION} from './evidence-batch-policy.mjs';
 import {threatBatch,batchSchema,validateThreatBatch,THREAT_BATCH_PROMPT,THREAT_BATCH_VERSION} from './threat-batch.mjs';
 
 // One coordinator owns entries and usage. Requests batch cases only inside an
@@ -12,11 +12,12 @@ import {threatBatch,batchSchema,validateThreatBatch,THREAT_BATCH_PROMPT,THREAT_B
 export async function reviewSectionThreats(manifest,model,options) {
  const {sourceRoot,config,budget=4,contextRounds=5,candidateIssues,contextKeyOverride:contextKey,systemPrompt,challengePrompt,responseSchema,validateResponse,packetBuilder,checkpoint,trace,progress,signal,fetchImpl=fetch}=options;
  if(!Number.isInteger(budget)||budget<1||budget>100||!Number.isInteger(contextRounds)||contextRounds<1||contextRounds>5)throw Error('Invalid section batch budget');
- const maxCases=options.batchSize ?? 3;if(!Number.isInteger(maxCases)||maxCases<1||maxCases>4)throw Error('Section batches allow 1–4 cases');
+ const maxCases=options.batchSize ?? 4;if(!Number.isInteger(maxCases)||maxCases<1||maxCases>4)throw Error('Section batches allow 1–4 cases');
  const key=sha(JSON.stringify([contextKey,systemPrompt,challengePrompt,config.provider,config.model,config.baseUrl,THREAT_BATCH_VERSION]));
  const previous=model.threatValidation?.contextKey===contextKey?model.threatValidation:null;
- const report={version:1,key,contextKey,basedOnRevision:model.modelRevision,promptHash:sha(systemPrompt),challengePromptHash:sha(challengePrompt),provider:config.provider,model:config.model,outputContract:config.structuredOutputs?'native-json-schema':'prompt-json',staticOnly:true,status:'running',entries:structuredClone(previous?.entries || []),events:[],callsThisRun:0,budget,candidateCount:candidateIssues.length,startedAt:new Date().toISOString(),batching:{version:THREAT_BATCH_VERSION,maxCases,requests:0,caseAssessments:0,sharedControlApplications:0,sharedSourceRecords:0,unbatchedInputBytes:0,batchedInputBytes:0},limits:{contextRounds,maxRequestsPerScenario:contextRounds+2,criticalCheck:true}};
+ const report={version:1,key,contextKey,basedOnRevision:model.modelRevision,promptHash:sha(systemPrompt),challengePromptHash:sha(challengePrompt),provider:config.provider,model:config.model,outputContract:config.structuredOutputs?'native-json-schema':'prompt-json',staticOnly:true,status:'running',entries:structuredClone(previous?.entries || []),events:[],callsThisRun:0,budget,candidateCount:candidateIssues.length,startedAt:new Date().toISOString(),batching:{version:THREAT_BATCH_VERSION,policyVersion:BATCH_POLICY_VERSION,maxCases,decisions:[],requests:0,caseAssessments:0,sharedControlApplications:0,sharedSourceRecords:0,unbatchedInputBytes:0,batchedInputBytes:0},limits:{contextRounds,maxRequestsPerScenario:contextRounds+2,criticalCheck:true}};
  model.threatValidation=report;beginUsageRun(model);const context=securityContext(model);
+ const reusedSizing=[];
  const items=candidateIssues.map(issue=>({issue,hash:sha(JSON.stringify(issue))}));
  const oldFor=item=>report.entries.find(e=>e.issueId===item.issue.id&&e.issueHash===item.hash);
  const save=async()=>{
@@ -36,9 +37,8 @@ export async function reviewSectionThreats(manifest,model,options) {
    pending.sort((a,b)=>Number(!!oldFor(b)?.challengeStarted)-Number(!!oldFor(a)?.challengeStarted));
    const challenge=!!oldFor(pending[0])?.challengeStarted;
    const cohort=pending.filter(i=>!!oldFor(i)?.challengeStarted===challenge);
-   const failedRounds=Math.max(0,...cohort.filter(i=>oldFor(i)?.assessment==='failed').map(i=>oldFor(i).rounds));
-   const prepared=[];
-   for(const item of cohort.slice(0,Math.max(1,Math.floor(maxCases/2**failedRounds)))){
+   const prepared=[],policyOptions={config,prompt:(challenge?challengePrompt:systemPrompt)+THREAT_BATCH_PROMPT,stage:challenge?'challenge':'assessment',contract:responseSchema,attempts:[...(model.usageLedger?.attempts || []),...reusedSizing],maxCases};let rejected;
+   for(const item of cohort.slice(0,maxCases)){
     const old=oldFor(item);
     try {
      const packet=await packetBuilder(model,manifest,sourceRoot,item.issue,old?.followUp || [],context,old?.missingEvidence || [],old);
@@ -50,22 +50,25 @@ export async function reviewSectionThreats(manifest,model,options) {
      const next={...item,caseId:item.issue.id,packet,old,packetHash};
      // A common source record is evidence sharing, not policy equivalence. No
      // shared window means a separate batch. Size limits split, never omit cases.
-     if(prepared.length){const candidate=threatBatch([...prepared,next]),last=candidate.packet.cases.at(-1);const shares=last.recordIds.some(id=>!last.supportingRecordIds.includes(id)&&candidate.packet.sharedRecordIds.includes(id));const bytes=config.compactEvidence?compactEvidence(candidate.packet).metrics.wireBytes:Buffer.byteLength(JSON.stringify(candidate.packet));if(!shares||bytes>160000)break;}
+     if(prepared.length){const decision=batchPolicy([...prepared,next],policyOptions);if(!decision.admitted){rejected={caseId:next.caseId,reason:decision.reason,estimatedOutputTokens:decision.estimatedOutputTokens,inputBytes:decision.inputBytes};break;}}
      prepared.push(next);
     }catch(error){const entry={...old,issueId:item.issue.id,sourceId:item.issue.sourceId,issueHash:item.hash,assessment:'failed',error:redact(error.message).slice(0,600),rounds:contextRounds+2};report.entries=report.entries.filter(e=>e.issueId!==entry.issueId);report.entries.push(entry);}
    }
    if(!prepared.length){await save();continue;}
    const batch=threatBatch(prepared),batchId=sha(JSON.stringify([THREAT_BATCH_VERSION,challenge,prepared.map(i=>[i.caseId,i.packetHash])])).slice(0,24);
+   const decision=batchPolicy(prepared,policyOptions);if(rejected)decision.nextDeferred=rejected;
+   report.batching.decisions.push(decision);report.batching.decisions=report.batching.decisions.slice(-100);
    let attempt;
    const entries=batch.items.map(({issue,hash,packet,packetHash,old})=>({issueId:issue.id,sourceId:issue.sourceId,origin:issue.origin,issueHash:hash,contextKey,rounds:(old?.rounds || 0)+1,packetHash,retrieval:packet.retrieval,evidenceGaps:packet.gaps,evidence:packet.records.map(({lines,code,...r})=>r),continuationReferences:packet.continuationReferences,followUp:[],missingEvidence:[],assessment:'not-assessed',batchId,...(old?.challengeStarted?{challengeStarted:true,challengePending:true,draftAssessment:old.draftAssessment,...(old.positiveChallengeRefresh?{positiveChallengeRefresh:true}:{})}:{}),history:[...(old?.history || []),...(old?[{assessment:old.assessment,packetHash:old.packetHash,attemptId:old.attemptId,usage:old.usage}]:[])]}));
    for(const entry of entries){report.entries=report.entries.filter(e=>e.issueId!==entry.issueId);report.entries.push(entry);}
    const dispatch=async(url,request)=>{
-    signal?.throwIfAborted();attempt=beginAttempt(model,config,batch.packet,{batchId,phase:'security-validation',retry:prepared.some(i=>i.old?.assessment==='failed')});attempt.caseIds=prepared.map(i=>i.caseId);attempt.reviewStage=challenge?'challenge':'assessment';entries.forEach(e=>{e.attemptId=attempt.id;e.sharedUsage=true;});report.callsThisRun++;
+    signal?.throwIfAborted();attempt=beginAttempt(model,config,batch.packet,{batchId,phase:'security-validation',retry:prepared.some(i=>i.old?.assessment==='failed')});attempt.caseIds=prepared.map(i=>i.caseId);attempt.reviewStage=challenge?'challenge':'assessment';attempt.batchPolicy=structuredClone(decision);entries.forEach(e=>{e.attemptId=attempt.id;e.sharedUsage=true;});report.callsThisRun++;
     report.batching.requests++;report.batching.caseAssessments+=prepared.length;report.batching.sharedSourceRecords+=batch.stats.sharedRecords;report.batching.unbatchedInputBytes+=batch.stats.originalBytes;report.batching.batchedInputBytes+=batch.stats.batchBytes;
-    progress?.(`Section ${challenge?'challenge':'assessment'}: ${prepared.length} related cases, request ${report.callsThisRun}/${budget}`);await event('batch-started',{batchId,attemptId:attempt.id,caseIds:attempt.caseIds,stage:attempt.reviewStage,sharedRecords:batch.stats.sharedRecords});await save();return fetchImpl(url,request);
+    progress?.(`Section ${challenge?'challenge':'assessment'}: ${prepared.length} cases (${decision.reason}), request ${report.callsThisRun}/${budget}`);await event('batch-started',{batchId,attemptId:attempt.id,caseIds:attempt.caseIds,stage:attempt.reviewStage,sharedRecords:batch.stats.sharedRecords,sizing:decision});await save();return fetchImpl(url,request);
    };
    try {
-    const response=await requestReview(config,batch.packet,dispatch,{systemPrompt:(challenge?challengePrompt:systemPrompt)+THREAT_BATCH_PROMPT,responseSchema:batchSchema(responseSchema),outputTokens:Math.min(16384,8192*Math.max(1,prepared.length)),validate:v=>validateThreatBatch(v,batch,validateResponse),signal,onUsage:async usage=>{attempt.usage=usage;await save();},onResponse:data=>event('batch-response',{batchId,...data})});
+    const response=await requestReview(config,batch.packet,dispatch,{systemPrompt:(challenge?challengePrompt:systemPrompt)+THREAT_BATCH_PROMPT,responseSchema:batchSchema(responseSchema),outputTokens:decision.outputTokenLimit,validate:v=>{const checked=validateThreatBatch(v,batch,validateResponse);recordBatchObservation(attempt,v);return checked;},signal,onUsage:async usage=>{attempt.usage=usage;await save();},onResponse:data=>event('batch-response',{batchId,...data})});
+    if(!attempt&&Number.isSafeInteger(response.localReuse?.originalOutputTokens)&&response.localReuse.originalOutputTokens>0){const sample={batchPolicy:structuredClone(decision),usage:{outputTokens:response.localReuse.originalOutputTokens},status:'succeeded',origin:'local-cache-sizing'};recordBatchObservation(sample,{cases:response.review.results.map(r=>({caseId:r.caseId,assessmentJson:JSON.stringify(r.review)}))});reusedSizing.push(sample);}
     if(attempt){attempt.caseValidationFailures=response.review.results.filter(r=>r.error).map(r=>r.caseId);finishAttempt(attempt,attempt.caseValidationFailures.length?'failed':'succeeded');}
     for(let n=0;n<prepared.length;n++){
      const {old,packet}=prepared[n],entry=entries[n],result=response.review.results.find(r=>r.caseId===entry.issueId);
