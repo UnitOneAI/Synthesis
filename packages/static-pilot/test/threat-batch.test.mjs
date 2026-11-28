@@ -132,3 +132,10 @@ test('a truncated individual response retries with more output capacity while pr
  await reviewSectionThreats(f.manifest,f.model,{...f.options,fetchImpl:async(_,req)=>{const body=JSON.parse(req.body);limits.push(body.max_tokens);if(limits.length===1)return Response.json({stop_reason:'max_tokens',usage:{input_tokens:100,output_tokens:8192},content:[{type:'text',text:'{'}]});return response(answer(expandEvidence(JSON.parse(body.messages[0].content))));}});
  assert.deepEqual(limits,[8192,16384,8192]);assert.equal(f.model.threatValidation.pending,0);assert.equal(f.model.usageLedger.attempts.length,3);assert.equal(f.model.usageLedger.attempts[0].usage.outputTokens,8192);assert.ok(f.model.threatValidation.entries[0].challengeCompleted);
 });
+
+test('observed invalid siblings reduce future batch capacity without rejecting successful cases',()=>{
+ const config={provider:'anthropic',model:'fixture',compactEvidence:true},prompt='same',stage='assessment',key=calibrationKey(config,prompt,stage),items=[1,2,3].map(n=>({caseId:'case'+n,packet:packet(n)}));
+ const good={status:'succeeded',usage:{outputTokens:2000},batchPolicy:{key,observed:[{tokens:2000,workUnits:7}]}},bad={status:'failed',usage:{outputTokens:7000},batchPolicy:{key,caseCount:3},caseValidationFailures:['case3']};
+ assert.equal(batchPolicy(items,{config,prompt,stage,attempts:[good,bad]}).reason,'observed-validation-capacity');assert.equal(batchPolicy(items.slice(0,2),{config,prompt,stage,attempts:[good,bad]}).admitted,true);
+ bad.caseValidationFailures=['case1','case2','case3'];assert.equal(batchPolicy(items.slice(0,2),{config,prompt,stage,attempts:[good,bad]}).validationCeiling,1);assert.equal(batchPolicy(items.slice(0,1),{config,prompt,stage,attempts:[good,bad]}).admitted,true);
+});
