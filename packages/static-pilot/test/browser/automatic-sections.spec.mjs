@@ -10,6 +10,7 @@ test('automatic section results expose complete six-category report and one-clic
   await reviewAutomaticSections(f.model,f.manifest,config,new Map(),send,runOptions);
   f.model=initial;await reviewAutomaticSections(f.model,f.manifest,config,new Map(),async()=>{throw Error('Warm fixture must not call provider');},runOptions);
   Object.values(f.model.automaticSections.results)[0].batchSizing={caseCount:2,reason:'shared-evidence-fits',inputBytes:64000,estimatedOutputTokens:11000,outputCeiling:13107,sampleRequests:3,nextDeferred:{reason:'response-capacity'}};
+  f.model.checkpointQualification = "large saved context ".repeat(100000);
   const store=await workspaceStore(f.root,f.workspace);await store.save({model:f.model,manifest:f.manifest});await store.close();
   app=await serve({sourceRoot:f.root,workspace:f.workspace,persist:true,port:0,quiet:true,modelConfig:config});
   await page.goto(app.url);await page.getByRole('button',{name:'Open saved graph',exact:true}).click();await page.getByRole('button',{name:'4 · STRIDE matrix',exact:true}).click();

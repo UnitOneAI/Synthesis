@@ -35,6 +35,14 @@ export function safeMetadata(value, secrets = [], roots = []) {
   return redact(result);
 }
 export function failureDetail(message = "") {
+  if (/Workspace.*(?:checkpoint limit|snapshot exceeds|checkpoint index exceeds)/i.test(message))
+    return { code: 'checkpoint-size', retryable: false, action: 'Workspace storage limit reached. Update Synthesis checkpoint storage; keep the saved graph and workspace.' };
+  if (/Workspace checkpoint validation failed/i.test(message))
+    return { code: 'checkpoint-integrity', retryable: false, action: 'A checkpoint record is missing or changed. Restore the whole workspace backup, including checkpoint-records.' };
+  if (/Workspace checkpoint failed.*ENOSPC/i.test(message))
+    return { code: 'checkpoint-disk-full', retryable: false, action: 'Free space on the workspace drive, then resume the saved review.' };
+  if (/Workspace checkpoint failed.*(?:EACCES|EPERM|EBUSY)/i.test(message))
+    return { code: 'checkpoint-file-access', retryable: false, action: 'Check workspace write permissions and file locks, then resume the saved review.' };
   const status = /HTTP (\d{3})/.exec(message)?.[1];
   if (status)
     return {

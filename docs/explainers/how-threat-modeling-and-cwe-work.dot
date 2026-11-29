@@ -1,0 +1,35 @@
+digraph G {
+ graph [rankdir=TB, bgcolor="#f5f8fc", pad="0.35", nodesep="0.45", ranksep="0.55", fontname="Arial", labeljust=l, labelloc=t, label=<<FONT POINT-SIZE="12" COLOR="#167c91">UNITONE · STATIC SECURITY INTELLIGENCE</FONT><BR/><BR/><FONT POINT-SIZE="30" COLOR="#142e49"><B>How threat modeling and CWE analysis work</B></FONT><BR/><BR/><FONT POINT-SIZE="13" COLOR="#52677d">Shared evidence. Separate review workflows. No runtime attacks.</FONT><BR/><BR/>>];
+ node [shape=box, style="rounded,filled", fillcolor="#ffffff", color="#c4d3e2", fontname="Arial", fontsize=13, fontcolor="#18354d", margin="0.20,0.16", penwidth=1.3];
+ edge [color="#58758e", arrowsize=0.7, penwidth=1.4, fontname="Arial", fontsize=10, fontcolor="#52677d"];
+ scope [label="SCOPE & ASSUMPTIONS\nPrimary repositories · deployment profile\nActors, access and trust boundaries", fillcolor="#e9eefb", color="#a8b9de"];
+ sourcegraph [label="PERSISTENT SOURCE GRAPH\nOperations · callers · services · workers\nStores · configuration · evidence references", fillcolor="#dff3ef", color="#8ac6b9"];
+ planner [label="THREAT MODELING\nPlan manageable sections automatically\nPrioritize entry points and follow internal paths",fillcolor="#e9eefb"];
+ stride [label="ALL SIX STRIDE CATEGORIES\nSpoofing · Tampering · Repudiation\nDisclosure · Denial of service · Privilege escalation",fillcolor="#e9eefb"];
+ cwe [label="CWE & SECURITY ANALYSIS\nSemgrep checks source files directly\nModel review uses source + graph context",fillcolor="#fff0db",color="#dec298"];
+ targets [label="REQUESTED + ADDITIONAL WEAKNESSES\nTrack requested CWE coverage\nRetain security issues without a CWE",fillcolor="#fff0db",color="#dec298"];
+ investigate [label="EVIDENCE & CONTROL INVESTIGATION\nFollow callers, policies, bindings and configuration\nRetrieve hash-checked code · record counterevidence",fillcolor="#dff3ef",color="#8ac6b9"];
+ workers [label="PARALLEL REVIEW + LOCAL REUSE\nBounded workers · evidence-sized batches\nReuse applicable controls and validated assessments"];
+ assess [label="ASSESS THE ACTUAL PATH\nEntry point → sensitive action → applicable controls\nSeparate challenge for section threat conclusions"];
+ outcomes [label="CLEAR DECISIONS\nSupported conditional threat · Ruled out for this path\nNo scenario in reviewed scope · Specific unresolved question",fillcolor="#e9eefb"];
+ reports [label="REVIEWER-READY OUTPUT\nThreat report + STRIDE matrix · CWE summary + code evidence\nActor · impact · conditions · evidence · developer action",fillcolor="#dff3ef",color="#8ac6b9"];
+ checkpoint [label="SAVE & RESUME\nSmall checkpoint index + separate records\nPreserve completed work · export intermediate results"];
+ review [label="TARGETED REVIEWER INPUT\nAsk only for facts the code cannot establish\nShow which conclusion each answer changes",fillcolor="#fff0db",color="#dec298"];
+ scope -> sourcegraph;
+ sourcegraph -> planner; sourcegraph -> cwe;
+ planner -> stride; cwe -> targets;
+ stride -> investigate; targets -> investigate;
+ investigate -> assess;
+ workers -> investigate [style=dashed,label="execution support"];
+ assess -> outcomes;
+ assess -> investigate [style=dashed,label="follow missing evidence",constraint=false];
+ outcomes -> reports;
+ reports -> review;
+ investigate -> checkpoint [style=dashed,label="durable progress"];
+
+
+ {rank=same; planner; cwe;}
+ {rank=same; stride; targets;}
+ {rank=same; workers; investigate; checkpoint;}
+ workers -> investigate -> checkpoint [style=invis, weight=10];
+}
