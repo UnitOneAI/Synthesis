@@ -509,3 +509,13 @@ nav[aria-label="Workflow"] button {
 .ws-scope-preview:focus-visible { outline: 2px solid #245a9a; outline-offset: 2px; }
 
 .ws-decision-path ol{padding-left:24px}.ws-decision-path li{border-left:3px solid #5683aa;padding:8px 12px;margin:8px 0;background:#f4f8fc}.ws-decision-path small{overflow-wrap:anywhere}
+
+/* Automatic review progress stays beside its controls, rather than only in the page banner. */
+.ws-progress-card{margin:1rem 0;padding:1.25rem;border:1px solid #bccddd;border-left:5px solid #207798;border-radius:10px;background:#f5f9fc;color:#19334b}
+.ws-progress-heading{display:flex;align-items:center;gap:.7rem}.ws-progress-heading h4{margin:0;font-size:1.15rem}.ws-progress-dot{width:10px;height:10px;flex-shrink:0;border-radius:50%;background:#237d98}
+.ws-progress-card[data-state="failed"],.ws-progress-card[data-state="disconnected"]{border-left-color:#b34335;background:#fff7f4}.ws-progress-card[data-state="complete"]{border-left-color:#29805a;background:#f1faf5}
+.ws-progress-total{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}.ws-progress-total span{font-size:.9rem}.ws-progress-card progress{width:100%;height:16px;margin:.6rem 0 1rem;accent-color:#207798}
+.ws-progress-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem}.ws-progress-metric{background:white;border:1px solid #d6e0e9;border-radius:6px;padding:.8rem;min-width:0}.ws-progress-metric strong{display:block;font-size:1.35rem;overflow-wrap:anywhere}.ws-progress-metric span{display:block;font-size:.85rem;margin-top:.3rem}
+.ws-progress-phases{display:flex;list-style:none;padding:0;gap:.4rem;flex-wrap:wrap;margin:1rem 0 .5rem}.ws-progress-phases li{font-size:.83rem;border:1px solid #d1dce7;border-radius:5px;padding:.45rem .6rem;background:#fff}.ws-progress-phases li.current{background:#dcedf8;border-color:#207798;font-weight:700}
+.ws-progress-freshness{display:flex;gap:1rem;flex-wrap:wrap;font-size:.85rem;border-top:1px solid #d1dce7;padding-top:.8rem}.ws-progress-reports{display:flex;align-items:flex-start;gap:.5rem;flex-direction:column;margin-top:.9rem}.ws-progress-reports button{text-align:left;white-space:normal}.ws-progress-watch,.ws-progress-error{color:#84342c;font-weight:600}.ws-progress-current{overflow-wrap:anywhere}
+@media(max-width:1000px){.ws-progress-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:540px){.ws-progress-metrics{grid-template-columns:1fr}.ws-progress-card{padding:.85rem}}

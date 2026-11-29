@@ -1,4 +1,5 @@
 import {reviewAutomaticSections} from './automatic-section-run.mjs';
+import {sectionProgress} from './section-progress.mjs';
 import {assessCompletedPoc} from './threat-validation.mjs';
 import {reviewFeatureCohorts} from './feature-review-run.mjs';
 import {
@@ -25,7 +26,8 @@ try {
   }
   let excerpts = new Map(workerData.excerpts || []);
   const progress = (message) =>
-    parentPort.postMessage({ type: "progress", message });
+    parentPort.postMessage({ type: "progress", message,
+      ...(workerData.options.reviewScope === 'sections' ? { sectionProgress: sectionProgress(workerData.model) } : {}) });
   let checkpointId = 0;
   const checkpoint = (aiReview, usageLedger) =>
     new Promise((resolve, reject) => {

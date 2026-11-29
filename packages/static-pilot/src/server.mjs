@@ -1,4 +1,5 @@
 import {automaticSectionPlan,automaticSectionSummary,sectionModel,interruptAutomaticSections,syncAutomaticSectionProjection} from './automatic-sections.mjs';
+import {sectionProgress} from './section-progress.mjs';
 import {sectionReport} from './section-report.mjs';
 import {REPOSITORY_PROMPT} from './repository-assessment.mjs';
 import {resolvePocScope,pocReviewPlan} from './poc-scope.mjs';
@@ -258,7 +259,7 @@ export async function serve({
     await store?.close();
     throw error;
   }
-  let persistenceError = null;
+  let persistenceError = null, lastCheckpointAt = null, checkpointsSaving = 0, liveSections = null;
   if (store) {
     try {
       const saved = await store.load();
@@ -379,12 +380,15 @@ export async function serve({
   }
   const checkpoint = async () => {
     if (!model) return;
+    checkpointsSaving++;
     try {
       syncAutomaticSectionProjection(model);
       exploration.sync(model);
-      if (!store) return;
+      if (!store) { liveSections = sectionProgress(model); return; }
       await store.save({ manifest, model });
       persistenceError = null;
+      lastCheckpointAt = new Date().toISOString();
+      liveSections = sectionProgress(model);
       await traces.record("checkpoint.saved", {
         sourceRevision: model.modelRevision,
         status: model.aiReview?.status,
@@ -394,6 +398,8 @@ export async function serve({
       await traces
         .record("checkpoint.failed", { failure: failureDetail(persistenceError) })
         .catch(() => {});
+    } finally {
+      checkpointsSaving--;
     }
   };
   const outputModel = () => ({
@@ -424,6 +430,8 @@ export async function serve({
     if (mode === "review") scanPriorManifest = null;
     job = {
       status: "running",
+      startedAt: new Date().toISOString(),
+      reviewScope: data.options?.reviewScope,
       jobId,
       mode,
       message:
@@ -431,6 +439,7 @@ export async function serve({
           ? "Starting graph-based STRIDE review"
           : "Building static source graph",
     };
+    if (data.options?.reviewScope === 'sections') liveSections = null;
     try {
       await traces.record("job.started", {
         jobId,
@@ -494,7 +503,11 @@ export async function serve({
     active.on("message", (m) => {
       (async () => {
         if (worker !== active || job.status !== "running") return;
-        if (m.type === "progress") job.message = m.message;
+        if (m.type === "progress") {
+          job.message = m.message;
+          job.lastProgressAt = new Date().toISOString();
+          if (m.sectionProgress?.startedAt >= job.startedAt) liveSections = m.sectionProgress;
+        }
         if (m.type === "trace") {
           let failed = false;
           try {
@@ -652,6 +665,7 @@ export async function serve({
         "style.css",
         "workspace.js",
         "review-run.js",
+        "section-progress.js",
         "workspace.css",
         "cwe.js",
         "exploration.js",
@@ -721,6 +735,10 @@ export async function serve({
       if (req.method === "GET" && url.pathname === "/api/status")
         return send(200, {
           ...job,
+          serverTime: new Date().toISOString(),
+          sectionProgress: liveSections || (job.status === 'running' && job.reviewScope === 'sections'
+            ? { state: 'planning', startedAt: job.startedAt, counts: null, phase: 'planning' }
+            : sectionProgress(model)),
           hasModel: Boolean(model),
           reviewRuns: Object.fromEntries(
             [
@@ -785,6 +803,8 @@ export async function serve({
             ? {
                 enabled: true,
                 error: persistenceError,
+                lastSavedAt: lastCheckpointAt,
+                saving: checkpointsSaving > 0,
                 traceError: traces.error,
                 restored: Boolean(model),
               }

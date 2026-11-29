@@ -1,4 +1,4 @@
-# JCI automatic section threat modeling — 0.14.3
+# JCI automatic section threat modeling — 0.14.4
 
 This runs on the existing graph. It automatically chooses small sections and finishes their code investigations before advancing. There is no operation-selection confirmation. Reports are available as sections finish. A real missing implementation can block a section; it is never exported as complete. Other independent sections continue. Gateway access failures stop the run and preserve saved progress.
 
@@ -6,7 +6,7 @@ Use the existing Git and Node.js installation (Node 22.16+ or 24; both release l
 
 ## 1. Update Synthesis
 
-Stop Synthesis with **Ctrl+C**. Paste into PowerShell:
+If a review is currently running, let it finish or use **Stop review** and wait for saved progress before updating. Then stop the server with **Ctrl+C**. Paste into PowerShell:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -32,7 +32,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Application checks failed.' }
 node -p "require('./package.json').version"
 ```
 
-Expect **0.14.3 or later**. Keep the JCI clones unchanged.
+Expect **0.14.4 or later**. Keep the JCI clones unchanged.
 
 ## 2. Start with the gateway
 
@@ -111,7 +111,7 @@ This makes **at most 24 provider requests total**, including retries, reviewing 
 6. Restart Synthesis using step 2 above. The original completed section and other progress are retained. Repeat qualification on a different representative section when useful, such as MUI input handling versus gateway routing; do not infer whole-JCI savings from one sample.
 
 
-## Large workspace checkpoint fix — 0.14.3
+## Large workspace checkpoint fix — 0.14.4
 
 If the previous run stopped with **Workspace exceeds checkpoint limit**, update using steps 1–2 above. Open the saved graph and click **Plan and run sections automatically** again. Do not rebuild the graph. The failed first section is retried; compatible completed reviews remain saved. This update changes storage, not STRIDE/CWE prompts, evidence requirements, or the selected scope.
 
@@ -120,3 +120,16 @@ Large workspaces now use a small `snapshot.json` index and integrity-checked fil
 Back up the **entire workspace** after stopping Synthesis, including `checkpoint-records`, all SQLite databases, and the snapshot files. Do not copy only `snapshot.json`, delete record files, or open a migrated workspace with an older release. To roll back the application, restore the complete pre-update backup. Unreferenced records are cleaned up on graceful shutdown; keep disk space available during long runs. Temporary stop/resume does not spend tokens again on compatible completed reviews.
 
 The small **Export errors** download now distinguishes a checkpoint size limit, an integrity failure, a full disk, and file-access errors. It does not expose source text or credentials. No browser developer tools are needed to identify these storage failures.
+
+## Read live section progress
+
+The progress card is inside **Automatic section threat modeling**, next to its run and stop controls.
+
+- **Current section and stage:** planning, reviewing all six categories, following controls, assessing candidates, challenging conclusions, or saving. Stages can repeat when new evidence is found.
+- **Completed / total sections:** only completed static reviews count. Active, pending, blocked and failed sections are separate. Model request counts are not a completion percentage.
+- **Requests, reported tokens and active requests:** these describe this run. Unknown usage stays explicit. Four configured workers is a ceiling; a dependent challenge can use just one.
+- **Last review activity and last saved checkpoint:** distinguish review work from a responding server. A slow request is not labeled failed.
+- **Completed reports available now:** export a finished section while other sections continue. The detailed table below is a saved snapshot; **Refresh saved section details** refreshes it without restarting analysis.
+- **Status unavailable:** the browser cannot confirm the job's state. It continues trying to reconnect; a stalled status request times out without stopping the server review. Keep the server running and check status before starting another review.
+
+This update adds no model requests, changes no STRIDE categories, and does not rebuild the saved graph. Existing checkpoints remain compatible.

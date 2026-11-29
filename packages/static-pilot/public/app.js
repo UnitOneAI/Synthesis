@@ -22,6 +22,7 @@ let repositories = [],
   diagramUrl,
   inferenceInitialized = false;
 let providerAvailable = false;
+let statusInFlight;
 let strideReviewScope = 'system';
 let navigationRevision = 0,
   jobNavigationRevision = 0;
@@ -40,6 +41,7 @@ const message = (text, error = false) => {
 async function api(route, data) {
   const response = await fetch("/api/" + route, {
     method: data === undefined ? "GET" : "POST",
+    ...(route === "status" ? {signal: AbortSignal.timeout(10000)} : {}),
     headers: { "X-Synthesis-Token": token, "Content-Type": "application/json" },
     ...(data === undefined ? {} : { body: JSON.stringify(data) }),
   });
@@ -149,8 +151,15 @@ $("add-form").onsubmit = (event) => {
   renderRepos();
   event.target.reset();
 };
-async function status() {
-  const s = await api("status");
+function status() {
+  // A stalled status request must not pile up more requests or imply live progress.
+  if (!statusInFlight) statusInFlight = refreshStatus().finally(() => { statusInFlight = null; });
+  return statusInFlight;
+}
+async function refreshStatus() {
+  let s;
+  try { s = await api("status"); }
+  catch (error) { window.SynthesisWorkspace?.setConnectionError(); throw error; }
   $("root").textContent = s.sourceRoot;
   window.SynthesisWorkspace?.setStatus(s);
   window.SynthesisCwe?.setStatus(s);
@@ -227,7 +236,6 @@ $("analyze").onclick = async () => {
     polling = setInterval(
       () =>
         status().catch((e) => {
-          clearInterval(polling);
           message(e.message, true);
         }),
       1500,
@@ -716,7 +724,6 @@ $("run-review").onclick = async () => {
     polling = setInterval(
       () =>
         status().catch((e) => {
-          clearInterval(polling);
           message(e.message, true);
         }),
       1500,
