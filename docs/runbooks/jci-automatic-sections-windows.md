@@ -130,6 +130,6 @@ The progress card is inside **Automatic section threat modeling**, next to its r
 - **Requests, reported tokens and active requests:** these describe this run. Unknown usage stays explicit. Four configured workers is a ceiling; a dependent challenge can use just one.
 - **Last review activity and last saved checkpoint:** distinguish review work from a responding server. A slow request is not labeled failed.
 - **Completed reports available now:** export a finished section while other sections continue. The detailed table below is a saved snapshot; **Refresh saved section details** refreshes it without restarting analysis.
-- **Connection lost:** the browser cannot confirm the job's state. It continues trying to reconnect. Keep the server running and check status before starting another review.
+- **Status unavailable:** the browser cannot confirm the job's state. It continues trying to reconnect; a stalled status request times out without stopping the server review. Keep the server running and check status before starting another review.
 
 This update adds no model requests, changes no STRIDE categories, and does not rebuild the saved graph. Existing checkpoints remain compatible.

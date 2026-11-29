@@ -14,7 +14,7 @@
       : job.status === 'cancelling' && running ? 'stopping' : running ? (progress?.counts ? 'running' : 'planning')
         : progress?.state === 'running' ? 'paused' : progress?.state || 'idle';
     const phase = persistence.saving && running ? 'saving' : progress?.phase || 'planning';
-    const titles = { idle: 'Ready to start', starting: 'Starting review — waiting for the server', planning: 'Running — preparing section work', running: `Running — ${phases[phase] || 'reviewing evidence'}`, stopping: 'Stopping — preserving completed work', complete: 'All planned sections complete', paused: 'Review paused — saved work is retained', failed: 'Review stopped — attention required', attention: 'Run finished with unresolved sections', stale: 'Saved review needs revalidation', disconnected: 'Connection lost — current run status is unknown' };
+    const titles = { idle: 'Ready to start', starting: 'Starting review — waiting for the server', planning: 'Running — preparing section work', running: `Running — ${phases[phase] || 'reviewing evidence'}`, stopping: 'Stopping — preserving completed work', complete: 'All planned sections complete', paused: 'Review paused — saved work is retained', failed: 'Review stopped — attention required', attention: 'Run finished with unresolved sections', stale: 'Saved review needs revalidation', disconnected: 'Status unavailable — current run status is unknown' };
     const c = progress?.counts, active = running ? progress?.activeSection : null;
     const metric = (value, label) => `<div class="ws-progress-metric"><strong>${esc(value)}</strong><span>${esc(label)}</span></div>`;
     const recent = progress?.recentReports || [];

@@ -15,6 +15,7 @@ test('section progress stays visible through start, challenge, connection loss, 
     app=await serve({sourceRoot:f.root,workspace:f.workspace,persist:true,port:0,quiet:true,modelConfig:modelConfig('anthropic','claude-opus-4-6',{ANTHROPIC_API_KEY:'synthetic'})});
     let override=null,offline=false;
     await page.route('**/api/status',async route=>{
+      if(offline==='timeout')return;
       if(offline)return route.abort();
       const response=await route.fetch(),original=await response.json();
       await route.fulfill({response,json:{...original,...override,serverTime:new Date().toISOString()}});
@@ -30,7 +31,9 @@ test('section progress stays visible through start, challenge, connection loss, 
     override.sectionProgress={state:'running',counts:{total:1461,complete:0,active:1,pending:1460,blocked:0,failed:0},phase:'challenge',activeSection:{id:'one',title:'API gateway · settings · read',operations:1},requests:3,reportedTokens:1234,activeRequests:1,workerLimit:4,lastActivityAt:new Date().toISOString(),oldestRequestAt:new Date().toISOString(),recentReports:[]};
     await expect(card).toContainText('Challenging a candidate conclusion');await expect(card).toContainText('API gateway · settings · read');await expect(card.locator('progress')).toHaveAttribute('value','0');
     await expect(card).toContainText('1,234');await expect(card.getByText('Active model requests / worker limit')).toBeVisible();
-    offline=true;await expect(card).toContainText('Connection lost — current run status is unknown');await expect(start).toBeDisabled();
+    offline=true;await expect(card).toContainText('Status unavailable — current run status is unknown');await expect(start).toBeDisabled();
+    offline=false;await expect(card).toContainText('Running — Challenging');
+    offline='timeout';await expect(card).toContainText('Status unavailable — current run status is unknown',{timeout:15000});
     offline=false;await expect(card).toContainText('Running — Challenging');
     override.sectionProgress.counts={total:1461,complete:1,active:1,pending:1459,blocked:0,failed:0};
     override.sectionProgress.recentReports=[{id:'done',title:'Completed gateway section'}];
