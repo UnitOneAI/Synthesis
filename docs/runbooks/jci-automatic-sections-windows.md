@@ -65,6 +65,8 @@ The **complete** state requires every named operation to have a cited decision i
 
 **Stop review** preserves checkpoints. After restart, click the same automatic-run button: compatible completed sections are skipped, interrupted work resumes, and remaining sections continue. Unchanged blocked investigations are not repeatedly billed. Inspect **Why not complete** for the exact missing code or binding. Provider failures stop globally; correct gateway access and resume. Partial diagnostic exports remain available but cannot carry a complete-section label.
 
+The 0.14.2 review-policy update reopens eligible exhausted evidence-validation failures once so the corrected control contract can run. It keeps previous attempts and costs, skips compatible completed sections, and does not repeatedly reopen unchanged blockers.
+
 Browser PDF downloads are not automatically placed in the trace directory. Traces are written automatically to `C:/SynthesisState/Exports/Traces`. Existing CWE scanning and manual STRIDE modes remain available.
 
 ## Local caching — no gateway change

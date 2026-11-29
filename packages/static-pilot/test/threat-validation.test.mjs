@@ -574,11 +574,11 @@ test('section retrieval follows indexed primary calls to base and overriding met
  await assert.rejects(()=>source.functionWindow(result.references[0]),/changed|hash|match/);
 });
 
-test('retrieval upgrade can repair an exhausted evidence validation failure without resetting settled work',async t=>{
+test('0.14.2 upgrade retries exhausted control-citation failures once without resetting settled work',async t=>{
  const f=await threatFixture(t);let calls=0;
  const options={sourceRoot:f.root,config,budget:1,threatIds:['saved-threat-0'],fetchImpl:async(_,request)=>{calls++;return answer(JSON.parse(JSON.parse(request.body).messages[0].content));}};
  await reviewThreatScenarios(f.manifest,f.model,options);
- const e=f.model.threatValidation.entries[0];e.assessment='failed';e.error='Security assessment failed schema or evidence validation';e.rounds=5;f.model.threatValidation.retrievalVersion='old';
+ const e=f.model.threatValidation.entries[0];e.assessment='failed';e.error='Security assessment failed schema or evidence validation (engineering: at most eight citations per code obligation)';e.rounds=5;f.model.threatValidation.retrievalVersion='control-context-30';
  await reviewThreatScenarios(f.manifest,f.model,options);assert.equal(calls,2);assert.equal(f.model.threatValidation.entries[0].assessment,'ruled-out');
  await reviewThreatScenarios(f.manifest,f.model,options);assert.equal(calls,2);
 });
