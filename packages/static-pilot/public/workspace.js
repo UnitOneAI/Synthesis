@@ -554,7 +554,7 @@
   }
   function automaticSectionsHtml() {
     const p=model.automaticSectionSummary,sections=p?.sections || [],busy=['running','cancelling'].includes(jobState.status);
-    return `<section class="ws-automatic-sections"><h3>Automatic section threat modeling</h3><p>Start once. Synthesis chooses small sections from the saved graph, follows supporting code, resolves threats and assesses all six categories before publishing each section. No operation-selection approval is needed. The saved repository selection limits primary subjects; unsaved checkbox changes do not alter this run. Other loaded repositories remain supporting context.</p><p><strong>Primary repositories:</strong> ${e((model.pocScope?.kind==='repositories'?model.pocScope.repositories:model.sources.map(s=>s.name)).join(', '))}</p><p>Source sharing must be enabled in Sources. Request sizes adapt to shared source, evidence size and measured response capacity. Unresolved cases retry separately. Related threats retain separate path decisions and challenges. Compatible assessments are cached locally; no gateway caching is required. Stop preserves checkpoints. Unresolvable code remains blocked; it is never labeled complete.</p><button id="ws-start-sections" ${busy || !providerAvailable?'disabled':''}>Plan and run sections automatically</button>${busy?'<button data-stop-review>Stop review</button>':''}${p?`<p>${sections.filter(s=>s.status==='complete').length}/${sections.length} sections complete · ${sections.filter(s=>s.status==='blocked').length} blocked · ${sections.filter(s=>s.status==='failed').length} failed · ${p.primaryOperations} primary operations. ${e(p.run?.status || '')}${p.stale?' · Context changed; saved results need revalidation':''}</p><p>${e(sections.find(s=>s.id===p.run?.activeSection)?.title || '')}</p>${p.run?.cacheNotice?`<p>${e(p.run.cacheNotice)}</p>`:''}<div class="table-wrap"><table><thead><tr><th>Section / operations</th><th>State</th><th>Evidence / report</th></tr></thead><tbody>${sections.slice(sectionPage*20,(sectionPage+1)*20).map(s=>`<tr><td>${e(s.title)}<details><summary>${s.interfaceIds.length} operations</summary>${s.operations.map(o=>`<p>${e(o.name)}</p>`).join('')}</details></td><td>${e(s.status)}${s.status==='running'&&s.phase?' · '+e(s.phase):''}<br>${s.calls || 0} requests · ${(s.reportedTokens || 0).toLocaleString()} reported tokens<br>${s.batchedRequests || 0} requests batched related threats · ${s.caseAssessments || 0} case assessments/challenges${batchSizingHtml(s.batchSizing)}<br>${s.localCacheHits || 0} local assessments reused · ${Math.round((s.inputBytesRemoved || 0)/1024)} KiB duplicate input avoided<br>${s.completion?s.completion.categories.filter(c=>c.complete).length+'/6 categories':''}</td><td>${s.status!=='pending'?`<button data-section-pdf="${e(s.id)}">Export section · PDF</button>`:''}${s.completion?.blockers?.length?`<details><summary>Why not complete</summary>${s.completion.blockers.map(b=>`<p>${e(b)}</p>`).join('')}</details>`:''}</td></tr>`).join('')}</tbody></table></div><button id="ws-sections-prev" ${!sectionPage?'disabled':''}>Previous sections</button><button id="ws-sections-next" ${(sectionPage+1)*20>=sections.length?'disabled':''}>Next sections</button>`:''}</section>`;
+    return `<section class="ws-automatic-sections"><h3>Automatic section threat modeling</h3><p><strong>Primary repositories:</strong> ${e((model.pocScope?.kind==='repositories'?model.pocScope.repositories:model.sources.map(s=>s.name)).join(', '))}</p><div id="ws-section-progress">${window.SynthesisSectionProgress?.(jobState.sectionProgress,jobState,jobState.persistence) || ''}</div><button id="ws-start-sections" ${busy || !providerAvailable?'disabled':''}>Plan and run sections automatically</button><button data-stop-review data-section-stop ${busy && jobState.mode==='review'?'':'hidden'}>Stop review</button><button id="ws-refresh-sections">Refresh saved section details</button><details class="ws-section-help"><summary>How automatic section review works</summary><p>Start once. Synthesis chooses small sections from the saved graph, follows supporting code, resolves threats and assesses all six categories before publishing each section. No operation-selection approval is needed. The saved repository selection limits primary subjects; unsaved checkbox changes do not alter this run. Other loaded repositories remain supporting context.</p><p>Source sharing must be enabled in Sources. Request sizes adapt to shared source, evidence size and measured response capacity. Unresolved cases retry separately. Related threats retain separate path decisions and challenges. Compatible assessments are cached locally; no gateway caching is required. Stop preserves checkpoints. Unresolvable code remains blocked; it is never labeled complete.</p></details>${p?`<h4>Saved section details</h4><p class="hint">This table is a saved snapshot. Use Refresh saved section details to update it; live run counts appear above. ${p.primaryOperations} primary operations.${p.stale?' Context changed; saved results need revalidation.':''}</p>${p.run?.cacheNotice?`<p>${e(p.run.cacheNotice)}</p>`:''}<div class="table-wrap"><table><thead><tr><th>Section / operations</th><th>State</th><th>Evidence / report</th></tr></thead><tbody>${sections.slice(sectionPage*20,(sectionPage+1)*20).map(s=>`<tr><td>${e(s.title)}<details><summary>${s.interfaceIds.length} operations</summary>${s.operations.map(o=>`<p>${e(o.name)}</p>`).join('')}</details></td><td>${e(s.status)}${s.status==='running'&&s.phase?' · '+e(s.phase):''}<br>${s.calls || 0} requests · ${(s.reportedTokens || 0).toLocaleString()} reported tokens<br>${s.batchedRequests || 0} requests batched related threats · ${s.caseAssessments || 0} case assessments/challenges${batchSizingHtml(s.batchSizing)}<br>${s.localCacheHits || 0} local assessments reused · ${Math.round((s.inputBytesRemoved || 0)/1024)} KiB duplicate input avoided<br>${s.completion?s.completion.categories.filter(c=>c.complete).length+'/6 categories':''}</td><td>${s.status!=='pending'?`<button data-section-pdf="${e(s.id)}">Export section · PDF</button>`:''}${s.completion?.blockers?.length?`<details><summary>Why not complete</summary>${s.completion.blockers.map(b=>`<p>${e(b)}</p>`).join('')}</details>`:''}</td></tr>`).join('')}</tbody></table></div><button id="ws-sections-prev" ${!sectionPage?'disabled':''}>Previous sections</button><button id="ws-sections-next" ${(sectionPage+1)*20>=sections.length?'disabled':''}>Next sections</button>`:''}</section>`;
   }
   function featureDecisionsHtml() {
     const features=s.featureReview?.features || [], questions=s.deploymentDecisionQuestions || [];
@@ -915,8 +915,11 @@
     if(event.target.closest("#ws-more-decision-questions")){decisionQuestionCount+=20;renderBody();root.querySelector(".ws-feature-decisions details")?.setAttribute("open", "");return;}
     const b = event.target.closest("button,[data-select]");
     if (!b) return;
-    if(b.id==='ws-start-sections') {
-      try {b.disabled=true;await startReview(100,{reviewScope:'sections',runUntilComplete:true,concurrency:reviewWorkers,tokenTarget:tokenTarget===''?null:Number(tokenTarget)});}
+    if(b.id==='ws-refresh-sections') {
+      try {b.disabled=true;const saved=await api('sections');if(saved?.run)model.automaticSectionSummary=saved;renderBody();}
+      catch(error){notify(error.message,true);b.disabled=false;}
+    } else if(b.id==='ws-start-sections') {
+      try {b.disabled=true;const panel=root.querySelector('#ws-section-progress');if(panel)panel.innerHTML=window.SynthesisSectionProgress?.({state:'starting'},jobState,jobState.persistence) || '';await startReview(100,{reviewScope:'sections',runUntilComplete:true,concurrency:reviewWorkers,tokenTarget:tokenTarget===''?null:Number(tokenTarget)});}
       catch(error){notify(error.message,true);b.disabled=false;}
     } else if(b.dataset.sectionPdf) {
       download('section-pdf',false,{sectionId:b.dataset.sectionPdf}).catch(error=>notify(error.message,true));
@@ -1295,6 +1298,15 @@
     },
     setStatus(value) {
       jobState = value;
+      const sectionPanel = root.querySelector('#ws-section-progress');
+      if (sectionPanel) {
+        const focused = sectionPanel.contains(document.activeElement) ? document.activeElement?.dataset.sectionPdf : null;
+        sectionPanel.innerHTML = window.SynthesisSectionProgress?.(value.sectionProgress,value,value.persistence) || '';
+        if (focused) [...sectionPanel.querySelectorAll('[data-section-pdf]')].find(b=>b.dataset.sectionPdf===focused)?.focus({preventScroll:true});
+      }
+      const sectionStart = root.querySelector('#ws-start-sections');
+      if (sectionStart) sectionStart.disabled = !value.inference || ['running','cancelling'].includes(value.status) || value.connectionLost;
+      for (const sectionStop of root.querySelectorAll('[data-stop-review]')) sectionStop.hidden = !(['running','cancelling'].includes(value.status) && value.mode === 'review');
       const progress = root.querySelector("#ws-run-progress");
       if (progress)
         progress.textContent =
@@ -1315,8 +1327,7 @@
           meter.dataset.signature = JSON.stringify(value.tokenUsage);
         }
       }
-      const run = root.querySelector("[data-start-review]"),
-        stop = root.querySelector("[data-stop-review]");
+      const run = root.querySelector("[data-start-review]");
       if (run)
         run.disabled =
           !value.inference || ["running", "cancelling"].includes(value.status) || repositoryScopeBlocked();
@@ -1326,9 +1337,13 @@
       const workers = root.querySelector("#ws-review-workers");
       if (workers)
         workers.disabled = ["running", "cancelling"].includes(value.status);
-      if (stop)
-        stop.hidden = !(value.status === "running" && value.mode === "review");
       updateRepositoryControls();
+    },
+    setConnectionError() {
+      jobState = {...jobState,connectionLost:true,serverTime:new Date().toISOString()};
+      const panel = root.querySelector('#ws-section-progress');
+      if (panel) panel.innerHTML = window.SynthesisSectionProgress?.(jobState.sectionProgress,jobState,jobState.persistence) || '';
+      const start = root.querySelector('#ws-start-sections');if(start)start.disabled=true;
     },
     showReferences(anchors = []) {
       const interfaceIds = new Set(

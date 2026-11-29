@@ -19,7 +19,7 @@ export async function reviewAutomaticSections(model,manifest,config,excerpts,fet
   model.automaticSections={plan,results:{},previous:{aiReview:model.aiReview,threatValidation:model.threatValidation,pocScope:model.pocScope}};
  }
  const state=model.automaticSections;
- const run={status:'running',activeSection:null,sectionsAttempted:0,completedThisRun:0,blockedThisRun:0,startedAt:new Date().toISOString()};state.run=run;
+ const run={status:'running',activeSection:null,sectionsAttempted:0,completedThisRun:0,blockedThisRun:0,startedAt:new Date().toISOString(),usageStartIndex:model.usageLedger?.attempts?.length || 0,concurrency:options.concurrency || 2};state.run=run;
  const checkpoint=()=>options.checkpoint?.(model.aiReview,model.usageLedger);
  let source,cache;
  const efficiency={requestsCompacted:0,inputBytesRemoved:0};
@@ -54,6 +54,7 @@ export async function reviewAutomaticSections(model,manifest,config,excerpts,fet
    const beforeHits=cache?.stats.hits || 0,beforeBytes=efficiency.inputBytesRemoved;
    const priorHits=result.localCacheHits || 0,priorBytes=result.inputBytesRemoved || 0;
    const save=async()=>{
+    run.lastProgressAt=new Date().toISOString();
     result.review=model.aiReview;result.validation=model.threatValidation;result.featureRun=model.featureReviewRun;result.phase=model.featureReviewRun?.phase;
     const ledger=model.usageLedger?.attempts || [];
     const attempts=ledger.filter(a=>!beforeAttempts.has(a.id));

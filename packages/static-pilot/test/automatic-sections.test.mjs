@@ -3,6 +3,7 @@ import {reportFixture} from './report-fixture.mjs';
 import {automaticSectionPlan,sectionReviewPlan,sectionCompletion,sectionModel,automaticSectionSummary,syncAutomaticSectionProjection} from '../src/automatic-sections.mjs';
 import {reviewAutomaticSections} from '../src/automatic-section-run.mjs';
 import {sectionReport} from '../src/section-report.mjs';
+import {sectionProgress} from '../src/section-progress.mjs';
 import {verifiedStrideSource,prepareStrideEvidence} from '../src/stride-evidence.mjs';
 import {modelConfig} from '../src/model-review.mjs';
 import {REPOSITORY_CATEGORIES} from '../src/repository-assessment-summary.mjs';
@@ -25,6 +26,7 @@ test('automatic sections finish all six categories, persist, export and resume w
  const f=await fixture(t),graph=JSON.stringify(f.model.sourceGraph),cwe=JSON.stringify(f.model.cweReview);
  const prior={reviewScope:'system',scope:{},status:'partial',threats:[],batches:[],coverage:{completedBatches:0}};f.model.aiReview=prior;
  assert.ok(await run(f)>0);const p=f.model.automaticSections.plan;assert.equal(f.model.automaticSections.run.status,'complete');
+ const progress=sectionProgress(f.model);assert.equal(progress.state,'complete');assert.equal(progress.counts.complete,p.sections.length);assert.equal(progress.activeRequests,0);assert.ok(progress.requests>0);assert.equal(progress.reportedTokens,progress.requests*30);
  assert.ok(p.sections.every(s=>f.model.automaticSections.results[s.id].completion.complete));assert.equal(await run(f),0);
  assert.deepEqual(f.model.automaticSections.previous.aiReview,prior);assert.equal(JSON.stringify(f.model.sourceGraph),graph);assert.equal(JSON.stringify(f.model.cweReview),cwe);
  f.model.checkpointQualification = 'large saved context '.repeat(100000);

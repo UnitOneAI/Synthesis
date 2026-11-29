@@ -150,7 +150,9 @@ $("add-form").onsubmit = (event) => {
   event.target.reset();
 };
 async function status() {
-  const s = await api("status");
+  let s;
+  try { s = await api("status"); }
+  catch (error) { window.SynthesisWorkspace?.setConnectionError(); throw error; }
   $("root").textContent = s.sourceRoot;
   window.SynthesisWorkspace?.setStatus(s);
   window.SynthesisCwe?.setStatus(s);
@@ -227,7 +229,6 @@ $("analyze").onclick = async () => {
     polling = setInterval(
       () =>
         status().catch((e) => {
-          clearInterval(polling);
           message(e.message, true);
         }),
       1500,
@@ -716,7 +717,6 @@ $("run-review").onclick = async () => {
     polling = setInterval(
       () =>
         status().catch((e) => {
-          clearInterval(polling);
           message(e.message, true);
         }),
       1500,

@@ -4,6 +4,16 @@
 
 Synthesis reads source code and configuration. It does not execute application code, probe live endpoints, or run attacks. Threat modeling and CWE review share the saved graph, but are separate workflows in the current product.
 
+## Tools, review roles and the feedback loop
+
+![Tools and iteration](unitone-tools-and-iteration.svg)
+
+The diagram shows logical review roles and the tools they use. It does not imply that every role is an independently deployed agent or that STRIDE and CWE run as one combined action. Both workflows reuse graph and evidence infrastructure; automatic section completion and separate challenges apply to threat modeling.
+
+For example: a candidate mentions a missing authorization control → indexed search locates the attribute, global filters and middleware → graph traversal follows the relevant registration and handler → verified code windows show whether the control applies → assessment tests the proposed attack against that evidence → a separate challenge checks a supported threat → the reporter publishes the conclusion, source references and developer action. If an exact binding remains unavailable, the result records that question instead of claiming success. New evidence feeds the next investigation step.
+
+Tree-sitter and configuration parsers build the source model; Semgrep supplies supported static rule findings; indexed search, neighbors and call-path retrieval find relevant evidence; hash checks and citation validation preserve traceability. Local checkpoints and compatible assessment caches preserve paid work. No application execution or live attack tools are used.
+
 ## 1. Establish scope and assumptions
 
 Choose the repositories that receive the primary review. Other loaded repositories remain available as supporting context. Record the deployment profile, expected users, identities and trust boundaries. Treat configuration as evidence of intended deployment; retain explicit assumptions where actual deployment is unknown.
