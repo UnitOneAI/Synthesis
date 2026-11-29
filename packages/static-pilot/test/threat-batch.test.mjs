@@ -41,6 +41,20 @@ test('reference-based batches retain every assessment and independent challenge,
  assert.ok(f.model.threatValidation.entries.every(e=>e.assessment==='static-supported'&&e.challengeCompleted));assert.equal(f.model.threatValidation.pending,0);
  const failures=f.model.threatValidation.events.filter(e=>e.type==='case-validation-failed');assert.equal(failures.length,1);assert.match(failures[0].failure,/explicit case obligation/);assert.ok(failures[0].attemptId);assert.equal(f.model.usageLedger.attempts.length,calls);
 });
+test('expanded controls remove only contained verified ranges and retain the original citation audit',()=>{
+ const p=packet(1);p.records[1]={...p.records[1],endLine:20,lines:Array.from({length:20},(_,i)=>({line:i+1,text:'control line '+(i+1)}))};
+ const batch=threatBatch([{caseId:'case1',packet:p}]),v=referenceAnswer(batch.packet),id=batch.packet.records.find(r=>r.path==='control.py').id;
+ edit(v.cases[0],a=>a.engineering.obligations.find(o=>o.kind==='applicable-controls').citations=[{recordId:id,startLine:1,endLine:15}]);
+ v.sharedControls[0].citations=Array.from({length:8},(_,i)=>({recordId:id,startLine:i+2,endLine:i+2}));
+ const r=validateThreatBatch(v,batch,validateThreatAssessment).results[0];assert.equal(r.review.assessment,'static-supported');
+ assert.equal(r.review.engineering.obligations.find(o=>o.kind==='applicable-controls').citations.length,1);
+ assert.equal(r.review.citationCompactions[0].original.length,9);assert.equal(r.review.sharedControlApplications[0].citations.length,8);
+ // Unsupported source, oversized original lists and genuinely distinct ranges
+ // still fail; this is not an increased citation allowance or truncation.
+ const unseen=structuredClone(v);unseen.sharedControls[0].citations[0].endLine=21;assert.match(validateThreatBatch(unseen,batch,validateThreatAssessment).results[0].error,/outside case-owned/);
+ const tooMany=structuredClone(v);edit(tooMany.cases[0],a=>a.engineering.obligations.find(o=>o.kind==='applicable-controls').citations=Array.from({length:9},()=>({recordId:id,startLine:1,endLine:1})));assert.match(validateThreatBatch(tooMany,batch,validateThreatAssessment).results[0].error,/eight original/);
+ const disjoint=structuredClone(v);edit(disjoint.cases[0],a=>a.engineering.obligations.find(o=>o.kind==='applicable-controls').citations=[{recordId:id,startLine:1,endLine:1}]);assert.match(validateThreatBatch(disjoint,batch,validateThreatAssessment).results[0].error,/eight citations/);
+});
 test('reference batching preserves subjects from all six STRIDE categories through separate challenges',async t=>{
  const f=await fixture(t),categories=['Spoofing','Tampering','Repudiation','Information Disclosure','Denial of Service','Elevation of Privilege'],passes=new Map();
  const issues=categories.map((category,n)=>({id:'case'+(n+1),sourceId:'case'+(n+1),origin:'analysis',category,locations:[]}));

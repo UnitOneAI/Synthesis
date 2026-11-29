@@ -73,6 +73,9 @@ const overlaps=(a,b)=>(a.recordId===b.recordId||a.blobSha256&&a.blobSha256===b.b
 // citation responses still take the unchanged validation path below.
 function resolveControlReferences(row,controls) {
  const assessment=parseAssessment(row.assessmentJson),obligations=assessment.engineering?.obligations;
+ // Enforce the provider's original bounds before expanding references. The
+ // application must not make an oversized model answer appear compliant.
+ if(obligations?.some(o=>Array.isArray(o.citations)&&o.citations.length>8))throw Error('Security assessment failed batch validation (at most eight original citations per code obligation)');
  if(!Array.isArray(row.controlApplications))return {assessment,applications:row.controlApplications};
  const original=structuredClone(obligations),applications=row.controlApplications.map(app=>{
   if(!Object.hasOwn(app,'bindingObligations'))return app;
@@ -95,6 +98,17 @@ function resolveControlReferences(row,controls) {
  });
  return {assessment,applications};
 }
+function compactControlCitations(assessment) {
+ const control=assessment.engineering?.obligations?.find(o=>o.kind==='applicable-controls');
+ if(!Array.isArray(control?.citations))return [];
+ const original=control.citations;
+ // Every reference has already been resolved and range-checked. A contained
+ // range adds no source lines: retain the covering citation and keep the exact
+ // original ranges in the audit record. Never join disjoint ranges or files.
+ const retained=original.filter((r,i)=>!original.some((c,j)=>i!==j&&c.recordId===r.recordId&&c.startLine<=r.startLine&&c.endLine>=r.endLine&&(c.startLine<r.startLine||c.endLine>r.endLine||j<i)));
+ control.citations=retained;
+ return original.length===retained.length?[]:[{kind:'applicable-controls',original,retained,reason:'Contained citations reference the same verified source lines'}];
+}
 export function validateThreatBatch(value,batch,validate) {
  if(!value||!Array.isArray(value.cases)||!Array.isArray(value.sharedControls)||value.cases.length>batch.items.length+4||value.sharedControls.length>12)throw Error('Security assessment failed batch validation (invalid envelope)');
  const expected=new Set(batch.items.map(i=>i.caseId));
@@ -104,7 +118,9 @@ export function validateThreatBatch(value,batch,validate) {
   const rows=value.cases.filter(c=>c.caseId===caseId);if(rows.length!==1)throw Error('Security assessment failed batch validation (missing or duplicate case)');
   const row=rows[0],map=batch.maps.get(caseId),referenceResolutions=[];
   const resolved=resolveControlReferences(row,value.sharedControls);
-  const review=validate(caseRefs(resolved.assessment,map,packet.records,batch.packet.records,referenceResolutions),packet),applications=[];
+  const normalized=caseRefs(resolved.assessment,map,packet.records,batch.packet.records,referenceResolutions);
+  const citationCompactions=row.controlApplications?.some(a=>Object.hasOwn(a,'bindingObligations'))?compactControlCitations(normalized):[];
+  const review=validate(normalized,packet),applications=[];
   for(const kind of ['entry','path-binding']){
    const obligation=review.engineering?.obligations.find(o=>o.kind===kind);
    if(obligation?.status!=='missing'&&!obligation?.citations.some(c=>entryRecordIds.has(c.recordId)))throw Error('Security assessment failed batch validation (entry and path-binding require this case primary operation)');
@@ -130,7 +146,7 @@ export function validateThreatBatch(value,batch,validate) {
    if(app.effect==='unresolved'&&(review.assessment!=='needs-context'||obligations.find(o=>o.kind==='applicable-controls')?.status!=='missing'))throw Error('Security assessment failed batch validation (unresolved control cannot settle a case)');
    applications.push({controlId:c.id,conclusion:c.conclusion,effect:app.effect,reason:app.reason,citations,bindingCitations:bindings,...(app.bindingObligations?{bindingObligations:app.bindingObligations}:{})});
   }
-  results.push({caseId,review:{...review,sharedControlApplications:applications,referenceResolutions}});
+  results.push({caseId,review:{...review,sharedControlApplications:applications,referenceResolutions,citationCompactions}});
  }catch(error){results.push({caseId,error:error.message});}
  return {batchVersion:THREAT_BATCH_VERSION,results};
 }
