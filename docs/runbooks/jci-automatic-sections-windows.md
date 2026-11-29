@@ -1,6 +1,8 @@
-# JCI automatic section threat modeling — 0.14.1
+# JCI automatic section threat modeling — 0.14.2
 
 This runs on the existing graph. It automatically chooses small sections and finishes their code investigations before advancing. There is no operation-selection confirmation. Reports are available as sections finish. A real missing implementation can block a section; it is never exported as complete. Other independent sections continue. Gateway access failures stop the run and preserve saved progress.
+
+Use the existing Git and Node.js installation (Node 22.16+ or 24; both release lines are tested). Synthesis runs natively in PowerShell, reads the local graph and clones, sends bounded redacted evidence to the configured JCI gateway, and saves checkpoints locally. Set the gateway key before starting the server; restart the server after changing the key.
 
 ## 1. Update Synthesis
 
