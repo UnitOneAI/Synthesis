@@ -574,11 +574,11 @@ test('section retrieval follows indexed primary calls to base and overriding met
  await assert.rejects(()=>source.functionWindow(result.references[0]),/changed|hash|match/);
 });
 
-test('retrieval upgrade can repair an exhausted evidence validation failure without resetting settled work',async t=>{
+test('0.14.2 upgrade retries exhausted control-citation failures once without resetting settled work',async t=>{
  const f=await threatFixture(t);let calls=0;
  const options={sourceRoot:f.root,config,budget:1,threatIds:['saved-threat-0'],fetchImpl:async(_,request)=>{calls++;return answer(JSON.parse(JSON.parse(request.body).messages[0].content));}};
  await reviewThreatScenarios(f.manifest,f.model,options);
- const e=f.model.threatValidation.entries[0];e.assessment='failed';e.error='Security assessment failed schema or evidence validation';e.rounds=5;f.model.threatValidation.retrievalVersion='old';
+ const e=f.model.threatValidation.entries[0];e.assessment='failed';e.error='Security assessment failed schema or evidence validation (engineering: at most eight citations per code obligation)';e.rounds=5;f.model.threatValidation.retrievalVersion='control-context-30';
  await reviewThreatScenarios(f.manifest,f.model,options);assert.equal(calls,2);assert.equal(f.model.threatValidation.entries[0].assessment,'ruled-out');
  await reviewThreatScenarios(f.manifest,f.model,options);assert.equal(calls,2);
 });
@@ -631,11 +631,11 @@ test('automatic section corrects a contradictory decision without converting it 
   const p=JSON.parse(JSON.parse(request.body).messages[0].content);calls++;
   const raw=await answer(p).json(),v=JSON.parse(raw.content[0].text);
   if(calls===1){v.assessment='needs-context';v.engineering.obligations.forEach(o=>o.status='established');v.missingEvidence=[];v.followUp=[];}
-  else assert.match(p.previousValidationFailure,/contradictory section decision/);
+  else {assert.ok(p.decisionChallenge);assert.equal(p.previousValidationFailure,undefined);}
   raw.content[0].text=JSON.stringify(v);return Response.json(raw);
  }});
  assert.equal(calls,2);assert.equal(f.model.threatValidation.entries[0].assessment,'ruled-out');
- assert.equal(f.model.threatValidation.entries[0].history[0].assessment,'failed');
+ assert.equal(f.model.threatValidation.entries[0].history[0].assessment,'needs-context');
  assert.equal(f.model.usageLedger.attempts.length,2);
 });
 

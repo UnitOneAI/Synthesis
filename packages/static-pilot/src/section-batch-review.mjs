@@ -72,7 +72,7 @@ export async function reviewSectionThreats(manifest,model,options) {
     if(attempt){attempt.caseValidationFailures=response.review.results.filter(r=>r.error).map(r=>r.caseId);finishAttempt(attempt,attempt.caseValidationFailures.length?'failed':'succeeded');}
     for(let n=0;n<prepared.length;n++){
      const {old,packet}=prepared[n],entry=entries[n],result=response.review.results.find(r=>r.caseId===entry.issueId);
-     if(result?.error){entry.assessment='failed';entry.error=redact(result.error).slice(0,600);continue;}
+     if(result?.error){entry.assessment='failed';entry.error=redact(result.error).slice(0,600);await event('case-validation-failed',{issueId:entry.issueId,batchId,attemptId:attempt?.id,failure:entry.error});continue;}
      Object.assign(entry,result.review,{responseHash:response.responseHash,...(response.localReuse?{localReuse:response.localReuse}:{})});
      report.batching.sharedControlApplications+=entry.sharedControlApplications.length;
      const refresh=entry.assessment==='static-supported'&&old?.challengeStarted&&old.draftAssessment?.assessment!=='static-supported';

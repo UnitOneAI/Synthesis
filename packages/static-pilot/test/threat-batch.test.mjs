@@ -14,6 +14,70 @@ function assessment(records,status='static-supported'){
 function edit(row,fn){const v=JSON.parse(row.assessmentJson);fn(v);row.assessmentJson=JSON.stringify(v);}
 function answer(wire){const control=wire.records.find(r=>r.path==='control.py');return {sharedControls:[{id:'shared',conclusion:'Shared control behavior from the cited implementation.',citations:[{recordId:control.id,startLine:1,endLine:2}]}],cases:wire.cases.map(c=>{const records=c.recordIds.map(id=>wire.records.find(r=>r.id===id));return {caseId:c.caseId,assessmentJson:JSON.stringify(assessment(records)),controlApplications:[{controlId:'shared',effect:'ineffective',reason:'This case reaches the cited control.',bindingCitations:[{recordId:records[0].id,startLine:1,endLine:1}]}]};})};}
 const response=v=>Response.json({stop_reason:'end_turn',usage:{input_tokens:100,output_tokens:20},content:[{type:'text',text:JSON.stringify(v)}]});
+function referenceAnswer(wire){const v=answer(wire);for(const c of v.cases){for(const a of c.controlApplications){delete a.bindingCitations;a.bindingObligations=['entry','path-binding','applicable-controls'];}edit(c,a=>{const control=a.engineering.obligations.find(o=>o.kind==='applicable-controls');control.citations=[{...a.engineering.obligations[0].citations[0],reason:'Route registration evidence; shared implementation referenced separately'}];});}return v;}
+test('explicit control references expand to the same validated evidence without duplicate model citation lists',()=>{
+ const batch=threatBatch([1,2].map(n=>({caseId:'case'+n,packet:packet(n)}))),v=referenceAnswer(batch.packet);
+ const checked=validateThreatBatch(v,batch,validateThreatAssessment);assert.ok(checked.results.every(r=>r.review?.assessment==='static-supported'));
+ for(const r of checked.results){const o=r.review.engineering.obligations.find(o=>o.kind==='applicable-controls');assert.equal(o.citations.length,2);assert.ok(o.citations.some(c=>c.path==='control.py'));assert.deepEqual(r.review.sharedControlApplications[0].bindingObligations,['entry','path-binding','applicable-controls']);}
+ // The resolver does not repair missing original evidence, wrong routes, source
+ // ranges or ambiguous references. The same local validator remains authoritative.
+ const mutations=[
+  x=>{x.cases[0].controlApplications[0].bindingObligations=['entry'];},
+  x=>{x.cases[0].controlApplications[0].bindingCitations=[];},
+  x=>{x.cases[0].controlApplications[0].controlId='invented';},
+  x=>{x.sharedControls[0].citations[0].endLine=200;},
+  x=>edit(x.cases[0],a=>a.engineering.obligations.find(o=>o.kind==='entry').citations=[]),
+  x=>edit(x.cases[0],a=>{for(const o of a.engineering.obligations.filter(o=>['entry','path-binding'].includes(o.kind)))o.citations[0].recordId=batch.packet.cases[1].entryRecordIds[0];})
+ ];
+ for(const mutate of mutations){const bad=structuredClone(v);mutate(bad);assert.match(validateThreatBatch(bad,batch,validateThreatAssessment).results[0].error,/validation/);}
+ const missing=structuredClone(v);edit(missing.cases[0],a=>{a.assessment='needs-context';a.engineering.obligations.find(o=>o.kind==='applicable-controls').status='missing';});missing.cases[0].controlApplications[0].effect='unresolved';missing.cases[0].controlApplications[0].bindingObligations=['applicable-controls'];
+ assert.equal(validateThreatBatch(missing,batch,validateThreatAssessment).results[0].review.assessment,'needs-context');
+ edit(missing.cases[0],a=>a.engineering.obligations.find(o=>o.kind==='applicable-controls').citations=[]);assert.equal(validateThreatBatch(missing,batch,validateThreatAssessment).results[0].review.assessment,'needs-context');
+ const absent=structuredClone(v);absent.cases[0].controlApplications[0].effect='not-applicable';absent.cases[0].controlApplications[0].bindingObligations=['applicable-controls'];assert.ok(validateThreatBatch(absent,batch,validateThreatAssessment).results[0].review);
+ edit(absent.cases[0],a=>a.engineering.obligations.find(o=>o.kind==='applicable-controls').citations=[]);assert.match(validateThreatBatch(absent,batch,validateThreatAssessment).results[0].error,/original cited evidence/);
+});
+test('reference-based batches retain every assessment and independent challenge, and record per-case failures',async t=>{
+ const f=await fixture(t);let calls=0;await reviewSectionThreats(f.manifest,f.model,{...f.options,fetchImpl:async(_,req)=>{calls++;const wire=expandEvidence(JSON.parse(JSON.parse(req.body).messages[0].content));const v=referenceAnswer(wire);if(calls===1)v.cases[0].controlApplications[0].bindingObligations=['invented'];return response(v);}});
+ assert.ok(f.model.threatValidation.entries.every(e=>e.assessment==='static-supported'&&e.challengeCompleted));assert.equal(f.model.threatValidation.pending,0);
+ const failures=f.model.threatValidation.events.filter(e=>e.type==='case-validation-failed');assert.equal(failures.length,1);assert.match(failures[0].failure,/explicit case obligation/);assert.ok(failures[0].attemptId);assert.equal(f.model.usageLedger.attempts.length,calls);
+});
+test('expanded controls remove only contained verified ranges and retain the original citation audit',()=>{
+ const p=packet(1);p.records[1]={...p.records[1],endLine:20,lines:Array.from({length:20},(_,i)=>({line:i+1,text:'control line '+(i+1)}))};
+ const batch=threatBatch([{caseId:'case1',packet:p}]),v=referenceAnswer(batch.packet),id=batch.packet.records.find(r=>r.path==='control.py').id;
+ edit(v.cases[0],a=>a.engineering.obligations.find(o=>o.kind==='applicable-controls').citations=[{recordId:id,startLine:1,endLine:15}]);
+ v.sharedControls[0].citations=Array.from({length:8},(_,i)=>({recordId:id,startLine:i+2,endLine:i+2}));
+ const r=validateThreatBatch(v,batch,validateThreatAssessment).results[0];assert.equal(r.review.assessment,'static-supported');
+ assert.equal(r.review.engineering.obligations.find(o=>o.kind==='applicable-controls').citations.length,1);
+ assert.equal(r.review.citationCompactions[0].original.length,9);assert.equal(r.review.sharedControlApplications[0].citations.length,8);
+ // Unsupported source, oversized original lists and genuinely distinct ranges
+ // still fail; this is not an increased citation allowance or truncation.
+ const unseen=structuredClone(v);unseen.sharedControls[0].citations[0].endLine=21;assert.match(validateThreatBatch(unseen,batch,validateThreatAssessment).results[0].error,/outside case-owned/);
+ const tooMany=structuredClone(v);edit(tooMany.cases[0],a=>a.engineering.obligations.find(o=>o.kind==='applicable-controls').citations=Array.from({length:9},()=>({recordId:id,startLine:1,endLine:1})));assert.match(validateThreatBatch(tooMany,batch,validateThreatAssessment).results[0].error,/eight original/);
+ const disjoint=structuredClone(v);edit(disjoint.cases[0],a=>a.engineering.obligations.find(o=>o.kind==='applicable-controls').citations=[{recordId:id,startLine:1,endLine:1}]);assert.match(validateThreatBatch(disjoint,batch,validateThreatAssessment).results[0].error,/eight citations/);
+});
+test('reference batching preserves subjects from all six STRIDE categories through separate challenges',async t=>{
+ const f=await fixture(t),categories=['Spoofing','Tampering','Repudiation','Information Disclosure','Denial of Service','Elevation of Privilege'],passes=new Map();
+ const issues=categories.map((category,n)=>({id:'case'+(n+1),sourceId:'case'+(n+1),origin:'analysis',category,locations:[]}));
+ await reviewSectionThreats(f.manifest,f.model,{...f.options,candidateIssues:issues,packetBuilder:async(m,mf,root,issue)=>({...packet(Number(issue.id.slice(4))),context:{profile:'fixture',category:issue.category}}),fetchImpl:async(_,req)=>{
+  const wire=expandEvidence(JSON.parse(JSON.parse(req.body).messages[0].content));for(const c of wire.cases){const category=c.packet.context.category ?? wire.sharedContext.category;assert.equal(category,issues.find(i=>i.id===c.caseId).category);passes.set(c.caseId,(passes.get(c.caseId)||0)+1);}return response(referenceAnswer(wire));
+ }});
+ assert.equal(f.model.threatValidation.pending,0);assert.equal(f.model.threatValidation.entries.length,6);for(const issue of issues){assert.equal(passes.get(issue.id),2);assert.ok(f.model.threatValidation.entries.find(e=>e.issueId===issue.id).challengeCompleted);}
+});
+test('a supplied same-file window alias resolves exact lines without accepting unseen or sibling entry evidence',()=>{
+ const p=packet(1);p.records.push({...rec('control-header','control.py'),startLine:10,endLine:11,lines:[{line:10,text:'# header'},{line:11,text:'# no implementation'}]});const batch=threatBatch([{caseId:'case1',packet:p}]);
+ const v=referenceAnswer(batch.packet),header=batch.packet.records.find(r=>r.startLine===10);
+ v.sharedControls[0].citations[0].recordId=header.id;
+ const result=validateThreatBatch(v,batch,validateThreatAssessment).results[0];assert.equal(result.review.assessment,'static-supported');assert.ok(result.review.referenceResolutions.some(r=>r.resolvedRecordId==='control'&&r.startLine===1&&r.endLine===2));
+ for(const change of [x=>x.sharedControls[0].citations[0].recordId='invented',x=>x.sharedControls[0].citations[0].endLine=9]){const bad=structuredClone(v);change(bad);assert.match(validateThreatBatch(bad,batch,validateThreatAssessment).results[0].error,/outside case-owned/);}
+ const different=structuredClone(batch);different.items[0].packet.records.find(r=>r.id==='control-header').blobSha256='different-version';assert.match(validateThreatBatch(v,different,validateThreatAssessment).results[0].error,/outside case-owned/);
+ const wrongRoute=structuredClone(v);edit(wrongRoute.cases[0],a=>{for(const o of a.engineering.obligations.filter(o=>['entry','path-binding'].includes(o.kind)))o.citations=[{recordId:header.id,startLine:1,endLine:2}];});assert.match(validateThreatBatch(wrongRoute,batch,validateThreatAssessment).results[0].error,/primary operation/);
+});
+test('uncertain disposition goes to independent review and a newly positive conclusion needs its own challenge',async t=>{
+ const f=await fixture(t);let calls=0;const options={...f.options,candidateIssues:f.options.candidateIssues.slice(0,1),budget:1,fetchImpl:async(_,req)=>{calls++;const wire=expandEvidence(JSON.parse(JSON.parse(req.body).messages[0].content)),v=referenceAnswer(wire);if(calls===1)edit(v.cases[0],a=>a.assessment='needs-context');else {assert.ok(wire.cases[0].packet.decisionChallenge);assert.equal(wire.cases[0].packet.previousValidationFailure,undefined);}return response(v);}};
+ await reviewSectionThreats(f.manifest,f.model,options);let e=f.model.threatValidation.entries[0];assert.equal(e.assessment,'needs-context');assert.ok(e.decisionReviewRequired&&e.challengePending);assert.equal(f.model.threatValidation.pending,1);
+ await reviewSectionThreats(f.manifest,f.model,options);e=f.model.threatValidation.entries[0];assert.equal(e.assessment,'not-assessed');assert.ok(e.positiveChallengeRefresh&&e.challengePending);assert.equal(f.model.threatValidation.pending,1);
+ await reviewSectionThreats(f.manifest,f.model,options);e=f.model.threatValidation.entries[0];assert.equal(e.assessment,'static-supported');assert.ok(e.challengeCompleted);assert.equal(f.model.threatValidation.pending,0);assert.equal(calls,3);
+});
 test('shared source is sent once while every case retains its own citation ownership and applicability',()=>{
  const batch=threatBatch([1,2].map(n=>({caseId:'case'+n,packet:packet(n)})));assert.equal(batch.packet.records.length,3);assert.equal(batch.packet.sharedRecordIds.length,1);
  const result=validateThreatBatch(answer(batch.packet),batch,validateThreatAssessment);assert.ok(result.results.every(r=>r.review.assessment==='static-supported'));
@@ -55,7 +119,7 @@ test('oversized and unrelated source bundles split without dropping cases or cha
 });
 test('batched cache replays both independent passes without dispatch or fabricated token usage',async t=>{
  const f=await fixture(t),{LocalReviewCache}=await import('../src/local-review-cache.mjs'),initial=structuredClone(f.model),cache=new LocalReviewCache(f.dir+'/batch-cache.sqlite');let calls=0;try {
- const config={...f.options.config,localReviewCache:cache,localReviewContext:'section-fixture'},send=async(_,req)=>{calls++;return response(answer(expandEvidence(JSON.parse(JSON.parse(req.body).messages[0].content))));};
+ const config={...f.options.config,localReviewCache:cache,localReviewContext:'section-fixture'},send=async(_,req)=>{calls++;return response(referenceAnswer(expandEvidence(JSON.parse(JSON.parse(req.body).messages[0].content))));};
  await reviewSectionThreats(f.manifest,f.model,{...f.options,config,fetchImpl:send});assert.equal(calls,4);
  await reviewSectionThreats(f.manifest,initial,{...f.options,config,fetchImpl:()=>{throw Error('Must reuse');}});assert.equal(initial.threatValidation.callsThisRun,0);assert.equal(initial.threatValidation.pending,0);assert.equal(initial.usageLedger.attempts.length,0);assert.equal(cache.stats.hits,4);
  } finally {cache.close();}

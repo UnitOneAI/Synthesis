@@ -1,6 +1,8 @@
-# JCI automatic section threat modeling — 0.14.1
+# JCI automatic section threat modeling — 0.14.2
 
 This runs on the existing graph. It automatically chooses small sections and finishes their code investigations before advancing. There is no operation-selection confirmation. Reports are available as sections finish. A real missing implementation can block a section; it is never exported as complete. Other independent sections continue. Gateway access failures stop the run and preserve saved progress.
+
+Use the existing Git and Node.js installation (Node 22.16+ or 24; both release lines are tested). Synthesis runs natively in PowerShell, reads the local graph and clones, sends bounded redacted evidence to the configured JCI gateway, and saves checkpoints locally. Set the gateway key before starting the server; restart the server after changing the key.
 
 ## 1. Update Synthesis
 
@@ -30,7 +32,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Application checks failed.' }
 node -p "require('./package.json').version"
 ```
 
-Expect **0.14.1 or later**. Keep the JCI clones unchanged.
+Expect **0.14.2 or later**. Keep the JCI clones unchanged.
 
 ## 2. Start with the gateway
 
@@ -63,6 +65,8 @@ The **complete** state requires every named operation to have a cited decision i
 
 **Stop review** preserves checkpoints. After restart, click the same automatic-run button: compatible completed sections are skipped, interrupted work resumes, and remaining sections continue. Unchanged blocked investigations are not repeatedly billed. Inspect **Why not complete** for the exact missing code or binding. Provider failures stop globally; correct gateway access and resume. Partial diagnostic exports remain available but cannot carry a complete-section label.
 
+The 0.14.2 review-policy update reopens eligible exhausted evidence-validation failures once so the corrected control contract can run. It keeps previous attempts and costs, skips compatible completed sections, and does not repeatedly reopen unchanged blockers.
+
 Browser PDF downloads are not automatically placed in the trace directory. Traces are written automatically to `C:/SynthesisState/Exports/Traces`. Existing CWE scanning and manual STRIDE modes remain available.
 
 ## Local caching — no gateway change
@@ -75,9 +79,9 @@ Keep the workspace when updating or restarting. Compatible completed sections al
 
 If the cache is unavailable, the UI reports that review is proceeding without it. Do not delete `snapshot.json` or `graph.sqlite` to clear a cache. If troubleshooting requires clearing only the cache, stop Synthesis first and remove only `review-cache.sqlite`. Cached response prose is confidential workspace data, and is excluded from diagnostic/graph exports.
 
-## Faster first runs and readable reports
+## Shared evidence and readable reports
 
-The same **Plan and run sections automatically** button now sizes each request from shared evidence, source size and measured response capacity. Common source and control analysis are shared, but each threat retains its own cited path, conditions and independent challenge. Nothing additional needs enabling. The first assessment and challenge may run individually to learn response size; subsequent requests adapt. Expand **Why this request has … cases** to see the reason. Keep using the existing graph; completed compatible sections stay saved.
+The same **Plan and run sections automatically** button now sizes each request from shared evidence, source size and measured response capacity. Common source and control analysis are shared, but each threat retains its own cited path, conditions and independent challenge. Control applications now reference each case's existing engineering evidence instead of repeating citation lists. Synthesis resolves these references and applies the same source, ownership, binding and completeness checks. Nothing additional needs enabling. The first assessment and challenge may run individually to learn response size; subsequent requests adapt. Expand **Why this request has … cases** to see the reason. Keep using the existing graph; completed compatible sections stay saved.
 
 The section panel shows provider requests, case assessments/challenges and the requests that batched related threats. These are different counts: a shared request is billed once. All six categories still apply to every operation. A batch or section with missing evidence cannot claim completion.
 
