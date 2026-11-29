@@ -1,4 +1,4 @@
-# JCI automatic section threat modeling — 0.14.2
+# JCI automatic section threat modeling — 0.14.3
 
 This runs on the existing graph. It automatically chooses small sections and finishes their code investigations before advancing. There is no operation-selection confirmation. Reports are available as sections finish. A real missing implementation can block a section; it is never exported as complete. Other independent sections continue. Gateway access failures stop the run and preserve saved progress.
 
@@ -32,7 +32,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Application checks failed.' }
 node -p "require('./package.json').version"
 ```
 
-Expect **0.14.2 or later**. Keep the JCI clones unchanged.
+Expect **0.14.3 or later**. Keep the JCI clones unchanged.
 
 ## 2. Start with the gateway
 
@@ -109,3 +109,14 @@ This makes **at most 24 provider requests total**, including retries, reviewing 
 4. Open the new `batch-validation-...` folder under Exports. `READ-ME.md` summarizes counts, time and tokens. `serial-report.html` and `adaptive-report.html` can be printed to PDF. `comparison.json` pairs every selected conclusion, deployment condition and citation, and records each sizing decision.
 5. Accept the sample only when both modes settle every selected case, all six category decisions remain present, both file-integrity checks pass, and there are no unknown usage requests or unexplained outcome differences. Compare the cited path, controls and conditions; matching counts alone are insufficient. A negative savings value means adaptive batching was more expensive or slower for this sample. A partial or failed sample cannot claim success.
 6. Restart Synthesis using step 2 above. The original completed section and other progress are retained. Repeat qualification on a different representative section when useful, such as MUI input handling versus gateway routing; do not infer whole-JCI savings from one sample.
+
+
+## Large workspace checkpoint fix — 0.14.3
+
+If the previous run stopped with **Workspace exceeds checkpoint limit**, update using steps 1–2 above. Open the saved graph and click **Plan and run sections automatically** again. Do not rebuild the graph. The failed first section is retried; compatible completed reviews remain saved. This update changes storage, not STRIDE/CWE prompts, evidence requirements, or the selected scope.
+
+Large workspaces now use a small `snapshot.json` index and integrity-checked files in `checkpoint-records/`. The first successful save migrates the existing workspace automatically. Unchanged records are reused. Missing or changed records stop restoration with a clear error, rather than silently discarding progress. A failed save stops review before further work proceeds. `snapshot.previous.json` retains the preceding saved index; it is not an independent backup without its records.
+
+Back up the **entire workspace** after stopping Synthesis, including `checkpoint-records`, all SQLite databases, and the snapshot files. Do not copy only `snapshot.json`, delete record files, or open a migrated workspace with an older release. To roll back the application, restore the complete pre-update backup. Unreferenced records are cleaned up on graceful shutdown; keep disk space available during long runs. Temporary stop/resume does not spend tokens again on compatible completed reviews.
+
+The small **Export errors** download now distinguishes a checkpoint size limit, an integrity failure, a full disk, and file-access errors. It does not expose source text or credentials. No browser developer tools are needed to identify these storage failures.

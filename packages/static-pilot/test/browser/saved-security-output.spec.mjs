@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { readWorkspaceSnapshot } from "../../src/checkpoint-records.mjs";
 import { serve } from "../../src/server.mjs";
 
 test("saved real-source security output is inspectable and exportable without another model call", async ({
@@ -17,9 +18,7 @@ test("saved real-source security output is inspectable and exportable without an
     process.env.SYNTHESIS_VALIDATION_OUTPUT ||
     path.resolve("output/playwright");
   await fs.mkdir(output, { recursive: true });
-  const snapshot = JSON.parse(
-    await fs.readFile(path.join(workspace, "snapshot.json"), "utf8"),
-  );
+  const snapshot = { data: await readWorkspaceSnapshot(workspace) };
   const expected =
     (snapshot.data.model.cweReview?.findings?.length || 0) +
     (snapshot.data.model.cweModelReview?.findings?.length || 0);

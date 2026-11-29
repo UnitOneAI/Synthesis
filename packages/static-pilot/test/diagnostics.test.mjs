@@ -723,3 +723,16 @@ test('error export separates the stopping provider failure from earlier invalid 
   assert.equal(result.stride.failure.batchId, 'stopping-batch');
   assert.equal(result.stride.reviewScope, 'system');
 });
+
+test('checkpoint diagnostics distinguish size, integrity and filesystem failures without leaking paths', () => {
+  for (const [message, code] of [
+    ['Workspace checkpoint failed: Workspace exceeds checkpoint limit; review stopped', 'checkpoint-size'],
+    ['Workspace checkpoint validation failed; restore the whole workspace backup', 'checkpoint-integrity'],
+    ['Workspace checkpoint failed: ENOSPC write C:/private/secret', 'checkpoint-disk-full'],
+    ['Workspace checkpoint failed: EPERM rename C:/private/secret', 'checkpoint-file-access'],
+  ]) {
+    const failure = failureDetail(message);
+    assert.equal(failure.code, code); assert.equal(failure.retryable, false);
+    assert.ok(!JSON.stringify(failure).includes('private/secret'));
+  }
+});

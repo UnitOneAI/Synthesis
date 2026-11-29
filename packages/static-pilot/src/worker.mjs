@@ -34,7 +34,7 @@ try {
         if (message.type !== "checkpoint-saved" || message.id !== id) return;
         parentPort.off("message", ack);
         message.error
-          ? reject(Error("Workspace checkpoint failed; review stopped"))
+          ? reject(Error(typeof message.error === 'string' ? message.error + '; review stopped' : "Workspace checkpoint failed; review stopped"))
           : resolve();
       };
       parentPort.on("message", ack);
@@ -67,7 +67,7 @@ try {
         if (message.type !== "static-saved" || message.id !== id) return;
         parentPort.off("message", ack);
         message.error
-          ? reject(Error("Workspace checkpoint failed; review stopped"))
+          ? reject(Error(typeof message.error === 'string' ? message.error + '; review stopped' : "Workspace checkpoint failed; review stopped"))
           : resolve(message.model);
       };
       parentPort.on("message", ack);

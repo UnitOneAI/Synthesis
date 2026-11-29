@@ -390,9 +390,9 @@ export async function serve({
         status: model.aiReview?.status,
       });
     } catch (error) {
-      persistenceError = error.message;
+      persistenceError = `Workspace checkpoint failed: ${error.message}`;
       await traces
-        .record("checkpoint.failed", { failure: failureDetail(error.message) })
+        .record("checkpoint.failed", { failure: failureDetail(persistenceError) })
         .catch(() => {});
     }
   };
@@ -562,7 +562,7 @@ export async function serve({
             active.postMessage({
               type: "static-saved",
               id: m.id,
-              error: Boolean(persistenceError),
+              error: persistenceError,
               model,
             });
         }
@@ -581,7 +581,7 @@ export async function serve({
             active.postMessage({
               type: "checkpoint-saved",
               id: m.id,
-              error: Boolean(persistenceError),
+              error: persistenceError,
             });
         }
         if (m.type === "done") {

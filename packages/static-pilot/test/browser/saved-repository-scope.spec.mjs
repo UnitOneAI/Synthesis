@@ -2,18 +2,20 @@ import {test,expect} from '@playwright/test';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {readWorkspaceSnapshot} from '../../src/checkpoint-records.mjs';
 import {serve} from '../../src/server.mjs';
 
 test('existing repository review saves scope, previews, exports and reopens without losing paid results',async({page,context},testInfo)=>{
  const input=process.env.SYNTHESIS_VALIDATION_WORKSPACE,sourceRoot=process.env.SYNTHESIS_VALIDATION_SOURCE_ROOT;
  test.skip(!input||!sourceRoot,'Set an offline validation workspace and source root');
  test.setTimeout(120000);
- const snapshot=JSON.parse(await fs.readFile(path.join(input,'snapshot.json'),'utf8'));
+ const snapshot={data:await readWorkspaceSnapshot(input)};
  test.skip(snapshot.data.model.pocScope?.kind!=='repositories','Requires a saved repository review');
  const workspace=await fs.mkdtemp(path.join(os.tmpdir(),'synthesis-saved-scope-ui-'));
  let app,reviewRequests=0,builds=0;const errors=[];
  try{
   await fs.copyFile(path.join(input,'snapshot.json'),path.join(workspace,'snapshot.json'));
+  await fs.cp(path.join(input,'checkpoint-records'),path.join(workspace,'checkpoint-records'),{recursive:true}).catch(e=>{if(e.code!=='ENOENT')throw e;});
   await fs.copyFile(path.join(input,'graph.sqlite'),path.join(workspace,'graph.sqlite'));
   const options={sourceRoot,workspace,persist:true,graphStorage:'sqlite',port:0,quiet:true};
   app=await serve(options);

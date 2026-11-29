@@ -27,7 +27,8 @@ test('automatic sections finish all six categories, persist, export and resume w
  assert.ok(await run(f)>0);const p=f.model.automaticSections.plan;assert.equal(f.model.automaticSections.run.status,'complete');
  assert.ok(p.sections.every(s=>f.model.automaticSections.results[s.id].completion.complete));assert.equal(await run(f),0);
  assert.deepEqual(f.model.automaticSections.previous.aiReview,prior);assert.equal(JSON.stringify(f.model.sourceGraph),graph);assert.equal(JSON.stringify(f.model.cweReview),cwe);
- const store=await workspaceStore(f.root,f.workspace);await store.save({model:f.model,manifest:f.manifest});const restored=await store.load();await store.close();f.model=restored.model;
+ f.model.checkpointQualification = 'large saved context '.repeat(100000);
+ const store=await workspaceStore(f.root,f.workspace);await store.save({model:f.model,manifest:f.manifest});const restored=await store.load();assert.equal(JSON.parse(await fs.readFile(f.workspace+'/snapshot.json','utf8')).version,2);await store.close();f.model=restored.model;
  assert.equal(await run(f),0);const html=await sectionReport(f.model,f.manifest,f.root,p.sections[0].id);assert.match(html,/Section static threat model complete/);for(const c of REPOSITORY_CATEGORIES)assert.ok(html.includes(c));assert.match(html,/Confidential/);
  const app=await serve({sourceRoot:f.root,workspace:f.workspace,persist:true,port:0,quiet:true});try{const base=new URL(app.url).origin,headers={'X-Synthesis-Token':app.token};const r=await fetch(base+'/api/sections',{headers});assert.equal(r.status,200);const loaded=await r.json();assert.ok(loaded.sections.every(s=>s.status==='complete'));assert.equal((await fetch(base+'/api/section-report?id='+p.sections[0].id)).status,401);assert.match(await (await fetch(base+'/api/section-report?id='+p.sections[0].id,{headers})).text(),/Section static threat model complete/);}finally{await app.close();}
 });
@@ -179,4 +180,11 @@ test('targeted category closure retains hash-bound completed decisions and refus
  const reopened=response(fresh).categoryReviews.find(c=>c.category==='Tampering');reopened.status='evidence-gap';reopened.missingEvidence=['New counterevidence requires the called guard to be read'];
  const review=validateCategoryFollowUp({...value,categoryReviews:[...value.categoryReviews,reopened]},fresh,[],state);assert.equal(review.categoryReviews.find(c=>c.category==='Tampering').status,'evidence-gap');
  assert.throws(()=>validateCategoryFollowUp({...value,threats:[{category:'Tampering'}]},fresh,[],state),/reopen its category/);
+});
+
+test('automatic sections make no provider calls when the first durable checkpoint fails', async t => {
+ const f=await fixture(t);let calls=0;
+ await assert.rejects(run(f,{fetchImpl:async()=>{calls++;throw Error('Must not reach provider');},checkpoint:async()=>{throw Error('Workspace checkpoint failed: ENOSPC');}}),/checkpoint/);
+ assert.equal(calls,0);assert.equal(f.model.automaticSections.run.status,'failed');
+ assert.equal(Object.values(f.model.automaticSections.results).filter(r=>r.status==='complete').length,0);
 });

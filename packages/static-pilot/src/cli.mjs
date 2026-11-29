@@ -14,6 +14,7 @@ import {
   failureDetail,
 } from "./diagnostics.mjs";
 import { sha } from "./sources.mjs";
+import { readWorkspaceSnapshot } from "./checkpoint-records.mjs";
 import { usageCsv, usageSummary } from "./token-usage.mjs";
 import { systemModel } from "./system-model.mjs";
 import {
@@ -87,21 +88,7 @@ async function main() {
   if (command === "diagnostics") {
     if (!values.workspace || !values.out)
       throw Error("Diagnostics requires --workspace and --out <new-file.zip>");
-    const file = path.join(path.resolve(values.workspace), "snapshot.json");
-    let model;
-    try {
-      if ((await fs.stat(file)).size > 180 * 1024 * 1024)
-        throw Error("Workspace snapshot exceeds size limit");
-      const envelope = JSON.parse(await fs.readFile(file, "utf8"));
-      if (
-        envelope.version !== 1 ||
-        envelope.digest !== sha(JSON.stringify(envelope.data))
-      )
-        throw Error("Workspace snapshot validation failed");
-      model = envelope.data.model;
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
+    const model = (await readWorkspaceSnapshot(path.resolve(values.workspace)))?.model;
     const traces = await readTraces(
       values["trace-dir"] || path.join(values.workspace, "traces"),
     );
