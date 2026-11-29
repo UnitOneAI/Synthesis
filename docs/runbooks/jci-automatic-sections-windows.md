@@ -30,7 +30,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Application checks failed.' }
 node -p "require('./package.json').version"
 ```
 
-Expect **0.14.1 or later**. Keep the JCI clones unchanged.
+Expect **0.14.2 or later**. Keep the JCI clones unchanged.
 
 ## 2. Start with the gateway
 
@@ -75,9 +75,9 @@ Keep the workspace when updating or restarting. Compatible completed sections al
 
 If the cache is unavailable, the UI reports that review is proceeding without it. Do not delete `snapshot.json` or `graph.sqlite` to clear a cache. If troubleshooting requires clearing only the cache, stop Synthesis first and remove only `review-cache.sqlite`. Cached response prose is confidential workspace data, and is excluded from diagnostic/graph exports.
 
-## Faster first runs and readable reports
+## Shared evidence and readable reports
 
-The same **Plan and run sections automatically** button now sizes each request from shared evidence, source size and measured response capacity. Common source and control analysis are shared, but each threat retains its own cited path, conditions and independent challenge. Nothing additional needs enabling. The first assessment and challenge may run individually to learn response size; subsequent requests adapt. Expand **Why this request has … cases** to see the reason. Keep using the existing graph; completed compatible sections stay saved.
+The same **Plan and run sections automatically** button now sizes each request from shared evidence, source size and measured response capacity. Common source and control analysis are shared, but each threat retains its own cited path, conditions and independent challenge. Control applications now reference each case's existing engineering evidence instead of repeating citation lists. Synthesis resolves these references and applies the same source, ownership, binding and completeness checks. Nothing additional needs enabling. The first assessment and challenge may run individually to learn response size; subsequent requests adapt. Expand **Why this request has … cases** to see the reason. Keep using the existing graph; completed compatible sections stay saved.
 
 The section panel shows provider requests, case assessments/challenges and the requests that batched related threats. These are different counts: a shared request is billed once. All six categories still apply to every operation. A batch or section with missing evidence cannot claim completion.
 
