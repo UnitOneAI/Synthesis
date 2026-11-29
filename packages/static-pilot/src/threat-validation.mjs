@@ -54,7 +54,9 @@ export function validateThreatAssessment(value, packet) {
   // New responses express every required code gap on a specific obligation.
   rest.missingEvidence=missingEvidence ?? argument.obligations.filter(o=>o.status==='missing').map(o=>o.reason);
   const assessed=validateSecurityAssessment(rest,packet);
-  if(packet.sectionReview===true && rest.assessment==='needs-context' && argument.consistency.status==='consistent' && argument.obligations.every(o=>o.status==='established') && !assessed.evidenceGaps.length)throw Error('Security assessment failed schema or evidence validation (contradictory section decision: all four code obligations are established and consistent, with no missing source, but assessment is needs-context. Independently conclude the narrower cited path, or mark the precise required code obligation missing and explain it. Unknown broader impacts must not block a narrower demonstrated write. Do not mark supported merely to pass validation.)');
+  // An unresolved disposition with established code is still incomplete. Route
+  // it to the independent decision review below, not another format retry.
+  // A later positive must receive its own fresh positive challenge.
   if(argument.consistency?.status==='unresolved') {
     assessed.assessment='needs-context';
     assessed.missingEvidence.push('Reconcile the decision: '+argument.consistency.reason);

@@ -631,11 +631,11 @@ test('automatic section corrects a contradictory decision without converting it 
   const p=JSON.parse(JSON.parse(request.body).messages[0].content);calls++;
   const raw=await answer(p).json(),v=JSON.parse(raw.content[0].text);
   if(calls===1){v.assessment='needs-context';v.engineering.obligations.forEach(o=>o.status='established');v.missingEvidence=[];v.followUp=[];}
-  else assert.match(p.previousValidationFailure,/contradictory section decision/);
+  else {assert.ok(p.decisionChallenge);assert.equal(p.previousValidationFailure,undefined);}
   raw.content[0].text=JSON.stringify(v);return Response.json(raw);
  }});
  assert.equal(calls,2);assert.equal(f.model.threatValidation.entries[0].assessment,'ruled-out');
- assert.equal(f.model.threatValidation.entries[0].history[0].assessment,'failed');
+ assert.equal(f.model.threatValidation.entries[0].history[0].assessment,'needs-context');
  assert.equal(f.model.usageLedger.attempts.length,2);
 });
 

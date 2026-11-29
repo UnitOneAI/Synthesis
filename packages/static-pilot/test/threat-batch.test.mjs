@@ -49,6 +49,21 @@ test('reference batching preserves subjects from all six STRIDE categories throu
  }});
  assert.equal(f.model.threatValidation.pending,0);assert.equal(f.model.threatValidation.entries.length,6);for(const issue of issues){assert.equal(passes.get(issue.id),2);assert.ok(f.model.threatValidation.entries.find(e=>e.issueId===issue.id).challengeCompleted);}
 });
+test('a supplied same-file window alias resolves exact lines without accepting unseen or sibling entry evidence',()=>{
+ const p=packet(1);p.records.push({...rec('control-header','control.py'),startLine:10,endLine:11,lines:[{line:10,text:'# header'},{line:11,text:'# no implementation'}]});const batch=threatBatch([{caseId:'case1',packet:p}]);
+ const v=referenceAnswer(batch.packet),header=batch.packet.records.find(r=>r.startLine===10);
+ v.sharedControls[0].citations[0].recordId=header.id;
+ const result=validateThreatBatch(v,batch,validateThreatAssessment).results[0];assert.equal(result.review.assessment,'static-supported');assert.ok(result.review.referenceResolutions.some(r=>r.resolvedRecordId==='control'&&r.startLine===1&&r.endLine===2));
+ for(const change of [x=>x.sharedControls[0].citations[0].recordId='invented',x=>x.sharedControls[0].citations[0].endLine=9]){const bad=structuredClone(v);change(bad);assert.match(validateThreatBatch(bad,batch,validateThreatAssessment).results[0].error,/outside case-owned/);}
+ const different=structuredClone(batch);different.items[0].packet.records.find(r=>r.id==='control-header').blobSha256='different-version';assert.match(validateThreatBatch(v,different,validateThreatAssessment).results[0].error,/outside case-owned/);
+ const wrongRoute=structuredClone(v);edit(wrongRoute.cases[0],a=>{for(const o of a.engineering.obligations.filter(o=>['entry','path-binding'].includes(o.kind)))o.citations=[{recordId:header.id,startLine:1,endLine:2}];});assert.match(validateThreatBatch(wrongRoute,batch,validateThreatAssessment).results[0].error,/primary operation/);
+});
+test('uncertain disposition goes to independent review and a newly positive conclusion needs its own challenge',async t=>{
+ const f=await fixture(t);let calls=0;const options={...f.options,candidateIssues:f.options.candidateIssues.slice(0,1),budget:1,fetchImpl:async(_,req)=>{calls++;const wire=expandEvidence(JSON.parse(JSON.parse(req.body).messages[0].content)),v=referenceAnswer(wire);if(calls===1)edit(v.cases[0],a=>a.assessment='needs-context');else {assert.ok(wire.cases[0].packet.decisionChallenge);assert.equal(wire.cases[0].packet.previousValidationFailure,undefined);}return response(v);}};
+ await reviewSectionThreats(f.manifest,f.model,options);let e=f.model.threatValidation.entries[0];assert.equal(e.assessment,'needs-context');assert.ok(e.decisionReviewRequired&&e.challengePending);assert.equal(f.model.threatValidation.pending,1);
+ await reviewSectionThreats(f.manifest,f.model,options);e=f.model.threatValidation.entries[0];assert.equal(e.assessment,'not-assessed');assert.ok(e.positiveChallengeRefresh&&e.challengePending);assert.equal(f.model.threatValidation.pending,1);
+ await reviewSectionThreats(f.manifest,f.model,options);e=f.model.threatValidation.entries[0];assert.equal(e.assessment,'static-supported');assert.ok(e.challengeCompleted);assert.equal(f.model.threatValidation.pending,0);assert.equal(calls,3);
+});
 test('shared source is sent once while every case retains its own citation ownership and applicability',()=>{
  const batch=threatBatch([1,2].map(n=>({caseId:'case'+n,packet:packet(n)})));assert.equal(batch.packet.records.length,3);assert.equal(batch.packet.sharedRecordIds.length,1);
  const result=validateThreatBatch(answer(batch.packet),batch,validateThreatAssessment);assert.ok(result.results.every(r=>r.review.assessment==='static-supported'));

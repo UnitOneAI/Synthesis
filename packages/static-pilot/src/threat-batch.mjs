@@ -45,17 +45,26 @@ export function threatBatch(items) {
  return {packet,maps,items:validationItems,stats:{cases:items.length,originalBytes:items.reduce((n,x)=>n+Buffer.byteLength(JSON.stringify(x.packet)),0),batchBytes:Buffer.byteLength(JSON.stringify(packet)),sharedRecords:packet.sharedRecordIds.length}};
 }
 function bounded(v,label){if(typeof v!=='string'||!v.trim()||v.length>1600)throw Error('Security assessment failed batch validation ('+label+')');return v;}
-function sourceRef(ref,records,sharedRecords=[]){
+function sourceRef(ref,records,sharedRecords=[],aliases){
  // Prefer the original case window when identical bytes have another pooled ID.
  // Otherwise require an explicitly supplied supporting record, never unseen lines.
- const shared=sharedRecords.find(r=>r.id===ref?.recordId);
- const matches=r=>shared&&typeof shared.blobSha256==='string'&&r.repository===shared.repository&&r.path===shared.path&&r.blobSha256===shared.blobSha256&&ref.startLine>=r.startLine&&ref.endLine<=r.endLine;
- const r=records.find(r=>!r.batchSupportingSource&&r.id===ref?.recordId) || records.find(r=>!r.batchSupportingSource&&matches(r)) || records.find(r=>r.id===ref?.recordId);if(!r||!Number.isInteger(ref.startLine)||!Number.isInteger(ref.endLine)||ref.startLine<r.startLine||ref.endLine>r.endLine||ref.endLine<ref.startLine)throw Error('Security assessment failed batch validation (citation outside case-owned source)');if((r.lines||[]).some(l=>l.line>=ref.startLine&&l.line<=ref.endLine&&/\[(?:sensitive assignment|private key) omitted\]/.test(l.text)))throw Error('Security assessment failed batch validation (redacted control evidence)');return {...ref,recordId:r.id,repository:r.repository,path:r.path,blobSha256:r.blobSha256};}
-function caseRefs(value,map,records,sharedRecords){
- if(Array.isArray(value))return value.map(v=>caseRefs(v,map,records,sharedRecords));
+ const named=records.find(r=>r.id===ref?.recordId)||sharedRecords.find(r=>r.id===ref?.recordId);
+ const inRange=r=>r&&Number.isInteger(ref.startLine)&&Number.isInteger(ref.endLine)&&ref.startLine>=r.startLine&&ref.endLine<=r.endLine&&ref.endLine>=ref.startLine;
+ const sameFile=r=>named&&typeof named.blobSha256==='string'&&r.repository===named.repository&&r.path===named.path&&r.blobSha256===named.blobSha256;
+ // The immutable file/hash/line identity is authoritative when the model names
+ // another supplied window of that very same file. Never resolve an invented
+ // record, another file/hash, or a range absent from this case's supplied source.
+ const r=records.find(r=>!r.batchSupportingSource&&r.id===ref?.recordId&&inRange(r))||records.find(r=>!r.batchSupportingSource&&sameFile(r)&&inRange(r))||records.find(r=>r.id===ref?.recordId&&inRange(r))||records.find(r=>sameFile(r)&&inRange(r));
+ if(!r)throw Error('Security assessment failed batch validation (citation outside case-owned source)');
+ if((r.lines||[]).some(l=>l.line>=ref.startLine&&l.line<=ref.endLine&&/\[(?:sensitive assignment|private key) omitted\]/.test(l.text)))throw Error('Security assessment failed batch validation (redacted control evidence)');
+ if(named&&!inRange(named))aliases?.push({requestedRecordId:ref.recordId,resolvedRecordId:r.id,repository:r.repository,path:r.path,blobSha256:r.blobSha256,startLine:ref.startLine,endLine:ref.endLine,reason:'same immutable file; exact cited lines supplied in another window'});
+ return {...ref,recordId:r.id,repository:r.repository,path:r.path,blobSha256:r.blobSha256};
+}
+function caseRefs(value,map,records,sharedRecords,aliases){
+ if(Array.isArray(value))return value.map(v=>caseRefs(v,map,records,sharedRecords,aliases));
  if(!value||typeof value!=='object')return value;
- const result=Object.fromEntries(Object.entries(value).map(([k,v])=>[k,k==='recordId'&&typeof v==='string'?(map.get(v)||v):caseRefs(v,map,records,sharedRecords)]));
- if(typeof result.recordId==='string'&&Number.isInteger(result.startLine)&&Number.isInteger(result.endLine))result.recordId=sourceRef(result,records,sharedRecords).recordId;
+ const result=Object.fromEntries(Object.entries(value).map(([k,v])=>[k,k==='recordId'&&typeof v==='string'?(map.get(v)||v):caseRefs(v,map,records,sharedRecords,aliases)]));
+ if(typeof result.recordId==='string'&&Number.isInteger(result.startLine)&&Number.isInteger(result.endLine))result.recordId=sourceRef(result,records,sharedRecords,aliases).recordId;
  return result;
 }
 const overlaps=(a,b)=>(a.recordId===b.recordId||a.blobSha256&&a.blobSha256===b.blobSha256&&a.repository===b.repository&&a.path===b.path)&&a.startLine<=b.endLine&&b.startLine<=a.endLine;
@@ -93,9 +102,9 @@ export function validateThreatBatch(value,batch,validate) {
  const results=[];
  for(const {caseId,packet,entryRecordIds} of batch.items)try {
   const rows=value.cases.filter(c=>c.caseId===caseId);if(rows.length!==1)throw Error('Security assessment failed batch validation (missing or duplicate case)');
-  const row=rows[0],map=batch.maps.get(caseId);
+  const row=rows[0],map=batch.maps.get(caseId),referenceResolutions=[];
   const resolved=resolveControlReferences(row,value.sharedControls);
-  const review=validate(caseRefs(resolved.assessment,map,packet.records,batch.packet.records),packet),applications=[];
+  const review=validate(caseRefs(resolved.assessment,map,packet.records,batch.packet.records,referenceResolutions),packet),applications=[];
   for(const kind of ['entry','path-binding']){
    const obligation=review.engineering?.obligations.find(o=>o.kind===kind);
    if(obligation?.status!=='missing'&&!obligation?.citations.some(c=>entryRecordIds.has(c.recordId)))throw Error('Security assessment failed batch validation (entry and path-binding require this case primary operation)');
@@ -108,7 +117,7 @@ export function validateThreatBatch(value,batch,validate) {
    const controls=value.sharedControls.filter(c=>c.id===app.controlId);if(controls.length!==1)throw Error('Security assessment failed batch validation (unknown or duplicate shared control)');
    const c=controls[0];bounded(c.id,'control ID');bounded(c.conclusion,'control conclusion');bounded(app.reason,'binding reason');
    if(!['enforces','ineffective','not-applicable','unresolved'].includes(app.effect)||!Array.isArray(c.citations)||!c.citations.length||c.citations.length>8||!Array.isArray(app.bindingCitations)||!app.bindingCitations.length||app.bindingCitations.length>8)throw Error('Security assessment failed batch validation (bounded control and binding citations required)');
-   const citations=c.citations.map(r=>sourceRef(mapRefs(r,map),packet.records,batch.packet.records)),bindings=app.bindingCitations.map(r=>sourceRef(mapRefs(r,map),packet.records,batch.packet.records));
+   const citations=c.citations.map(r=>sourceRef(mapRefs(r,map),packet.records,batch.packet.records,referenceResolutions)),bindings=app.bindingCitations.map(r=>sourceRef(mapRefs(r,map),packet.records,batch.packet.records,referenceResolutions));
    const obligations=review.engineering?.obligations || [];
    // Enforcement/ineffectiveness requires the path. Non-applicability instead
    // cites the registration/control evidence explaining why it is absent there.
@@ -121,7 +130,7 @@ export function validateThreatBatch(value,batch,validate) {
    if(app.effect==='unresolved'&&(review.assessment!=='needs-context'||obligations.find(o=>o.kind==='applicable-controls')?.status!=='missing'))throw Error('Security assessment failed batch validation (unresolved control cannot settle a case)');
    applications.push({controlId:c.id,conclusion:c.conclusion,effect:app.effect,reason:app.reason,citations,bindingCitations:bindings,...(app.bindingObligations?{bindingObligations:app.bindingObligations}:{})});
   }
-  results.push({caseId,review:{...review,sharedControlApplications:applications}});
+  results.push({caseId,review:{...review,sharedControlApplications:applications,referenceResolutions}});
  }catch(error){results.push({caseId,error:error.message});}
  return {batchVersion:THREAT_BATCH_VERSION,results};
 }
