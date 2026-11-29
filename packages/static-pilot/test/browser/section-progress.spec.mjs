@@ -34,7 +34,9 @@ test('section progress stays visible through start, challenge, connection loss, 
     offline=true;await expect(card).toContainText('Status unavailable — current run status is unknown');await expect(start).toBeDisabled();
     offline=false;await expect(card).toContainText('Running — Challenging');
     offline='timeout';await expect(card).toContainText('Status unavailable — current run status is unknown',{timeout:15000});
-    offline=false;await expect(card).toContainText('Running — Challenging');
+    // Another poll can enter the simulated outage before the test observes the
+    // first timeout. Allow that already-started request's 10s deadline plus a poll.
+    offline=false;await expect(card).toContainText('Running — Challenging',{timeout:15000});
     override.sectionProgress.counts={total:1461,complete:1,active:1,pending:1459,blocked:0,failed:0};
     override.sectionProgress.recentReports=[{id:'done',title:'Completed gateway section'}];
     override.persistence={enabled:true,lastSavedAt:new Date().toISOString()};
